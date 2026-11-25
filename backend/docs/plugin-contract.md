@@ -150,7 +150,7 @@ meta: {
 
 | 钩子                                   | 入参                                          | 返回                                                                                               |
 | -------------------------------------- | --------------------------------------------- | -------------------------------------------------------------------------------------------------- |
-| `buildPrepareRequests(ctx)`            | ctx                                           | 请求描述数组（≤8 个）；可选                                                                        |
+| `buildPrepareRequests(ctx)`            | ctx                                           | 请求描述数组（≤16 个，超出按插件级失败）；可选                                                      |
 | `parsePrepareResponses(ctx, resps)`    | ctx，响应对象数组                             | `prepared`（任意 JSON）；放进 `ctx.prepared` 给提交用，并持久化                                    |
 | `buildSubmitRequest(ctx)`              | ctx                                           | 请求描述                                                                                           |
 | `parseSubmitResponse(ctx, resp)`       | ctx，响应                                     | `{ providerTaskId?, state?, immediate? }`                                                          |
