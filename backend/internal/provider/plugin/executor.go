@@ -13,6 +13,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptrace"
+	"net/textproto"
 	"net/url"
 	"strings"
 	"sync"
@@ -1257,6 +1258,7 @@ func (o *operation) resolveTree(ctx context.Context, v any) (any, error) {
 	}
 }
 
+// writePart 上传素材文件，保留实际 MIME，避免图片编辑接口把参考图误判为普通二进制。
 func (o *operation) writePart(ctx context.Context, mw *multipart.Writer, p partSpec) error {
 	if o.e.opts.Assets == nil {
 		return terminalErr(codeHostMisconfigured, "宿主未配置素材存储", nil)
@@ -1274,7 +1276,14 @@ func (o *operation) writePart(ctx context.Context, mw *multipart.Writer, p partS
 	if filename == "" {
 		filename = "upload"
 	}
-	part, err := mw.CreateFormFile(p.name, filename)
+	header := make(textproto.MIMEHeader)
+	header.Set("Content-Disposition", mime.FormatMediaType("form-data", map[string]string{"name": p.name, "filename": filename}))
+	contentType := f.Asset.MimeType
+	if contentType == "" {
+		contentType = "application/octet-stream" // 旧素材没有 MIME 时沿用原来的通用类型，不按文件名猜。
+	}
+	header.Set("Content-Type", contentType)
+	part, err := mw.CreatePart(header)
 	if err != nil {
 		return err
 	}
