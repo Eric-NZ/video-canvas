@@ -12,6 +12,7 @@ import {
 } from "@/utils/tasks/capabilities";
 
 import { boardLine, promptLang, type BoardRef } from "./board";
+import { composeH3Reference, h3Form } from "./h3-prompt";
 import { hasInvalidVoice, type DramaAssetType, type RefAsset } from "./segment-assets";
 import { durationField, fitDuration, segmentParams } from "./video-models";
 
@@ -50,7 +51,10 @@ export type SegmentPlan = {
   deadLabels: string[];
   /** 故事板这次带没带、为什么 */
   board: BoardPlan;
-  /** 带入故事板时加在提示词最前面的说明（语言跟正文一致，片场原样预览）；没带入为空串 */
+  /**
+   * 带入故事板时提示词里的故事板说明（片场原样预览）：一般是加在提示词最前面的一行，语言跟正文一致；
+   * H3 全参考写法是写进 subject_definitions 和 retention_analysis 的两行（空格连接）。没带入为空串
+   */
   boardLine: string;
 };
 
@@ -286,14 +290,45 @@ export function planSegmentInput(args: {
     withBoard || (audioOnly && caps?.ops?.includes("omni"))
       ? "omni"
       : pickVideoOp(caps, { hasImages });
+  // H3 全参考六段稿（官方 Ref2VA 写法）：素材编号、故事板和音色定义在组装后按实际素材填进各段，不加说明行。
+  // 旧的三字段稿遇到全能参考时照旧组装（说明行 + 通用展开），不拦，免得已有片段都要重转
+  const h3 = caps?.prompt_format === "h3" ? h3Form(prompt) : null;
+  const h3Reference = h3 === "reference";
   // 说明行和正文同一种语言：提交的是英文转写稿（H3）就用英文
-  const line = withBoard ? boardLine(withBoard.shotCount, args.ratio, promptLang(prompt)) : "";
+  const line =
+    withBoard && !h3Reference ? boardLine(withBoard.shotCount, args.ratio, promptLang(prompt)) : "";
   const params = {
     prompt: line ? `${line}\n${prompt}` : prompt,
     ...segmentParams(caps, { seconds: args.seconds, ratio: args.ratio, overrides: args.overrides }),
   };
   const bindings = resolveBindings(caps, op, links, params);
-  const built = buildTaskInput(caps, params, bindings, op, links);
+  // 六段稿的字数按组装后的英文全文算，这里先不按通用展开的结果拦
+  const buildCaps =
+    h3Reference && caps ? { ...caps, prompt: { ...caps.prompt, max_length: 0 } } : caps;
+  const built = buildTaskInput(buildCaps, params, bindings, op, links);
+  let shownLine = line;
+  if (h3Reference && op !== "omni") {
+    built.errors = {
+      prompt:
+        "这份 H3 转写稿是全参考写法，要带参考图生成；这次没有可带入的参考图，请先生成资产图，或重新转写",
+      ...built.errors,
+    };
+  } else if (h3Reference && typeof built.input.prompt === "string") {
+    const composed = composeH3Reference({
+      prompt,
+      links: linked.links,
+      input: built.input,
+      board: withBoard
+        ? { assetId: withBoard.assetId, shotCount: withBoard.shotCount, ratio: args.ratio }
+        : null,
+    });
+    built.input.prompt = composed.prompt;
+    shownLine = composed.boardLine;
+    const maxLength = caps?.prompt?.max_length ?? 0;
+    if (maxLength > 0 && [...composed.prompt].length > maxLength) {
+      built.errors = { prompt: `提示词不能超过 ${maxLength} 个字`, ...built.errors };
+    }
+  }
   if (withBoard && built.errors.images) {
     built.errors.images = `${built.errors.images}（含故事板 1 张，可以在参考素材里关掉故事板）`;
   }
@@ -330,6 +365,6 @@ export function planSegmentInput(args: {
     audioMax: caps?.refs?.audio?.max ?? 0,
     deadLabels: deadLabelsOf(linked),
     board,
-    boardLine: line,
+    boardLine: shownLine,
   };
 }

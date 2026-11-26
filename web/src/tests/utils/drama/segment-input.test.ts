@@ -512,3 +512,187 @@ describe("planSegmentInput：故事板作为第一张参考图", () => {
     expect(plan.errors.images).toContain("关掉故事板");
   });
 });
+
+/** H3 全参考六段转写稿：引用只在 subject_definitions，正文用 <Subject N>（官方 ref-en 指南） */
+const h3Reference = [
+  "subject_definitions:",
+  "<Subject 1> is the young man in @[林川](n1), with short black hair.",
+  "<Subject 2> is the village entrance in @[村口](n2), with a stone archway.",
+  "",
+  "summary:",
+  "[reference generation + audio reference] <Subject 1> walks through <Subject 2>.",
+  "",
+  "retention_analysis:",
+  "<Subject 1> (appears in [Shot 1], [Shot 2]): fully_preserved - his face and hair are retained.",
+  "<Subject 2> (appears in [Shot 1]): fully_preserved - the archway is retained.",
+  "",
+  "detailed_description:",
+  "The target video is live-action with warm dusk light.",
+  "[Shot 1] <Subject 1> walks through <Subject 2>.",
+  "[Shot 2] At 00:05.000, the shot cuts to a close-up of <Subject 1> (S1), who says: <d>[Chinese] 到了。</d>",
+  "",
+  "overall_soundscape:",
+  "Footsteps on gravel.",
+  "",
+  "non_diegetic_music:",
+  "N/A",
+].join("\n");
+
+/** 文生三字段转写稿 */
+const h3Text =
+  "integrated_multimodal_description: [Shot 1] Live-action, a man walks into a village.\n\noverall_soundscape: Wind.\n\nnon_diegetic_music: N/A";
+
+const h3Caps = (over: Parameters<typeof video>[0] = {}): Capabilities => ({
+  ...video(over),
+  prompt_format: "h3",
+});
+
+describe("planSegmentInput：H3 全参考写法按官方格式组装", () => {
+  const assets = [character("n1"), scene("n2")];
+  const board = { assetId: "31", src: "https://cdn/31.png", stale: false, shotCount: 2 };
+
+  test("引用换成 <Picture N>，故事板和角色音色写成定义行，不追加中文人物块", () => {
+    const plan = planSegmentInput({ ...base, caps: h3Caps(), prompt: h3Reference, assets, board });
+    expect(plan.op).toBe("omni");
+    expect(plan.errors).toEqual({});
+    expect(plan.input.images).toEqual([31, 5, 1, 2]);
+    expect(plan.input.audios).toEqual([9]);
+    const prompt = plan.input.prompt as string;
+    expect(prompt).toStartWith(
+      "subject_definitions:\n<Picture 1> is a storyboard reference for [Shot 1] to [Shot 2]",
+    );
+    expect(prompt).toContain(
+      "<Subject 1> is the young man in <Picture 3> and <Picture 4>, with short black hair.",
+    );
+    expect(prompt).toContain(
+      "<Subject 2> is the village entrance in <Picture 2>, with a stone archway.",
+    );
+    expect(prompt).toContain("<Audio 1> is the voice-timbre reference for <Subject 1> (S1).");
+    expect(prompt).toContain(
+      "retention_analysis:\n<Picture 1> (storyboard for [Shot 1] to [Shot 2]): partially_preserved - ",
+    );
+    expect(prompt).toContain("reframed for 9:16");
+    expect(prompt).toMatch(/\n<Audio 1>: reference - [^\n]*<Subject 1>/);
+    for (const gone of ["@[", "图片", "【人物参考】", "【人物音色对应】", "Image 1 is"]) {
+      expect(prompt).not.toContain(gone);
+    }
+    // 六段仍按官方顺序
+    const order = [
+      "subject_definitions:",
+      "summary:",
+      "retention_analysis:",
+      "detailed_description:",
+      "overall_soundscape:",
+      "non_diegetic_music:",
+    ].map((name) => prompt.indexOf(name));
+    expect(order).toEqual([...order].sort((a, b) => a - b));
+    // 片场预览显示故事板加进去的两行：定义 + 保留说明（故事板 §18 的要求都在里面）
+    expect(plan.boardLine).toStartWith(
+      "<Picture 1> is a storyboard reference for [Shot 1] to [Shot 2]",
+    );
+    expect(plan.boardLine).toContain(
+      " <Picture 1> (storyboard for [Shot 1] to [Shot 2]): partially_preserved",
+    );
+    for (const want of [
+      "panels 3-4 are unused",
+      "continuity between shots",
+      "follow the subject definitions",
+      "style described in detailed_description",
+      "grid lines, borders, panel numbers, annotation text, linework and colors do not appear",
+    ]) {
+      expect(plan.boardLine).toContain(want);
+    }
+  });
+
+  test("没有故事板：编号从图片 1 起，不写故事板定义", () => {
+    const plan = planSegmentInput({ ...base, caps: h3Caps(), prompt: h3Reference, assets });
+    const prompt = plan.input.prompt as string;
+    expect(plan.input.images).toEqual([5, 1, 2]);
+    expect(prompt).toContain("<Subject 2> is the village entrance in <Picture 1>,");
+    expect(prompt).toContain("in <Picture 2> and <Picture 3>,");
+    expect(prompt).not.toContain("storyboard");
+    expect(plan.boardLine).toBe("");
+  });
+
+  test("只有声音的引用（旁白音频）换成 <Audio N>，角色音色排在它后面", () => {
+    const withNarrator = h3Reference
+      .replace(
+        "with a stone archway.\n",
+        "with a stone archway.\n@[旁白](n3) is the voice-timbre reference for the narrator (S2).\n",
+      )
+      .replace(
+        "the archway is retained.\n",
+        "the archway is retained.\n@[旁白](n3): reference - only the narrator's timbre is followed.\n",
+      );
+    const plan = planSegmentInput({
+      ...base,
+      caps: h3Caps(),
+      prompt: withNarrator,
+      assets: [...assets, audio("n3")],
+    });
+    const prompt = plan.input.prompt as string;
+    expect(plan.input.audios).toEqual([24, 9]);
+    expect(prompt).toContain("<Audio 1> is the voice-timbre reference for the narrator (S2).");
+    expect(prompt).toContain("<Audio 1>: reference - only the narrator's timbre is followed.");
+    expect(prompt).toContain("<Audio 2> is the voice-timbre reference for <Subject 1> (S1).");
+    expect(prompt).not.toContain("<Audio 1> is the voice-timbre reference for <Subject 1>");
+  });
+
+  test("没图的资产按名字写，不编造编号", () => {
+    const plan = planSegmentInput({
+      ...base,
+      caps: h3Caps(),
+      prompt: h3Reference,
+      assets: [character("n1"), scene("n2", { src: null, assetId: undefined })],
+    });
+    const prompt = plan.input.prompt as string;
+    expect(prompt).toContain("<Subject 2> is the village entrance in 村口,");
+    expect(prompt).toContain("in <Picture 1> and <Picture 2>,");
+  });
+
+  test("超出提示词长度上限：按组装后的英文全文算", () => {
+    const caps = { ...h3Caps(), prompt: { max_length: 200 } };
+    const plan = planSegmentInput({ ...base, caps, prompt: h3Reference, assets });
+    expect(plan.errors.prompt).toBe("提示词不能超过 200 个字");
+  });
+
+  test("全参考稿但这次一张参考图都带不上：阻止提交，提示重新转写", () => {
+    const plan = planSegmentInput({
+      ...base,
+      caps: h3Caps(),
+      prompt: h3Reference,
+      assets: [
+        character("n1", {
+          src: null,
+          assetId: undefined,
+          character: roleData({ voice: undefined }),
+        }),
+        scene("n2", { src: null, assetId: undefined }),
+      ],
+    });
+    expect(plan.op).toBe("t2v");
+    expect(plan.errors.prompt).toContain("重新转写");
+  });
+
+  test("旧的三字段稿遇到带参考素材的生成：照旧组装提交，不拦", () => {
+    const legacy =
+      "integrated_multimodal_description: [Shot 1] @[林川](n1) walks into @[村口](n2).";
+    const plan = planSegmentInput({ ...base, caps: h3Caps(), prompt: legacy, assets, board });
+    expect(plan.errors).toEqual({});
+    expect(plan.boardLine).toBe(boardLine(2, "9:16", "en"));
+    expect(plan.input.prompt).toStartWith(`${plan.boardLine}\n`);
+    expect(plan.input.prompt).toContain("【人物参考】");
+  });
+
+  test("文生三字段稿、没有参考素材：原样提交，不提示", () => {
+    const plan = planSegmentInput({ ...base, caps: h3Caps(), prompt: h3Text, assets });
+    expect(plan.op).toBe("t2v");
+    expect(plan.input.prompt).toBe(h3Text);
+    expect(plan.notices).toEqual([]);
+  });
+
+  test("不是 H3 模型：六段稿也不改写（只按通用规则展开）", () => {
+    const plan = planSegmentInput({ ...base, caps: video(), prompt: h3Reference, assets });
+    expect(plan.input.prompt).toContain("【人物参考】");
+  });
+});
