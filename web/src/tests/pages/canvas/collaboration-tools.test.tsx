@@ -1,6 +1,6 @@
 import { expect, mock, spyOn, test } from "bun:test";
 
-import { installDom } from "@/tests/helpers/dom";
+import { installDom, installStaticMotionDom } from "@/tests/helpers/dom";
 import service from "@/utils/requests/service";
 
 test("协作小镜在打开面板前恢复待审批与后台进度，只通知当前画布并在离开后清理", async () => {
@@ -108,7 +108,7 @@ test("协作小镜在打开面板前恢复待审批与后台进度，只通知�
 });
 
 test("同一视频模型在个人和协作节点显示相同的生成方式，并按会话授权提交", async () => {
-  const dom = await installDom();
+  const dom = await installStaticMotionDom();
   const { ReactFlowProvider } = await import("@xyflow/react");
   const { MemoryRouter, Routes, Route } = await import("react-router");
   const { default: CollaborationPage } = await import("@/pages/canvas/collaboration");
@@ -220,6 +220,10 @@ test("同一视频模型在个人和协作节点显示相同的生成方式，�
         }
       } finally {
         await mounted.unmount();
+        const editorStyle = () => dom.win.document.head.querySelector("style[data-tiptap-style]");
+        const deadline = Date.now() + 1000;
+        while (editorStyle() && Date.now() < deadline) await dom.flush();
+        expect(editorStyle()).toBeNull();
       }
     }
   } finally {
