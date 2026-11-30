@@ -1289,3 +1289,18 @@ html:has([data-shell="home"]) {
     animation: none;
   }
 }
+
+/** 极矮窗口把添加菜单分为双列，使所有常用项保持可见。 */
+@media (max-height: 466px) {
+  .canvas-add-menu {
+    width: min(400px, calc(100vw - 16px));
+  }
+  .canvas-add-menu [role="group"] {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .canvas-add-menu [data-slot="dropdown-menu-label"],
+  .canvas-add-menu [role="separator"] {
+    grid-column: 1/-1;
+  }
+}

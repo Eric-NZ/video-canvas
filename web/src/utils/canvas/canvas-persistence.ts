@@ -5,6 +5,7 @@ import type { CanvasEdge, FlowNode } from "@/types";
 
 import { createDefaultScene, normalizeScene } from "@/utils/director/scene";
 
+import { cutOutput } from "./cut-export";
 import { isGroupNode, normalizeFlowNodes } from "./group";
 import { unflatten, type MergeEdge, type MergeOptions } from "./graph-changes";
 import { isUploading } from "./upload-state";
@@ -109,6 +110,7 @@ export function serializeGraph(
           ...(rest.outputs?.length ? { outputs: rest.outputs } : {}),
           ...(rest.activeOutputId !== undefined ? { activeOutputId: rest.activeOutputId } : {}),
           ...(rest.outpaintFrom !== undefined ? { outpaintFrom: rest.outpaintFrom } : {}),
+          ...(rest.timeline !== undefined ? { timeline: rest.timeline } : {}),
           ...(rest.scene !== undefined ? { scene: rest.scene } : {}),
           ...(rest.character !== undefined ? { character: rest.character } : {}),
           ...(rest.storyboard !== undefined ? { storyboard: rest.storyboard } : {}),
@@ -208,13 +210,42 @@ export const agentPatchMerge: Pick<
   normalize: normalizeFlowNodes,
 };
 
+/** 早期导出只生成成片节点，读档时用最后一版恢复剪辑节点的输出。 */
+function restoreCutOutputs(nodes: FlowNode[], edges: CanvasGraphDto["edges"]): FlowNode[] {
+  const missing = new Set(
+    nodes
+      .filter((node) => !isGroupNode(node) && node.data.kind === "cut" && !node.data.assetId)
+      .map((node) => node.id),
+  );
+  if (missing.size === 0) return nodes;
+  const byId = new Map(nodes.map((node) => [node.id, node]));
+  const outputBySource = new Map<string, ReturnType<typeof cutOutput>>();
+  for (const edge of edges) {
+    if (!missing.has(edge.source) || !edge.id.startsWith("cut-source-")) continue;
+    const target = byId.get(edge.target);
+    if (
+      target &&
+      !isGroupNode(target) &&
+      target.data.kind === "video" &&
+      target.data.assetId &&
+      target.data.src
+    ) {
+      outputBySource.set(edge.source, cutOutput(target.data));
+    }
+  }
+  return nodes.map((node) => {
+    const output = outputBySource.get(node.id);
+    return output && !isGroupNode(node) ? { ...node, data: { ...node.data, ...output } } : node;
+  });
+}
+
 export function deserializeGraph(graph?: Partial<CanvasGraphDto> | null) {
   const nodes = Array.isArray(graph?.nodes) ? graph.nodes : [];
   const edges = Array.isArray(graph?.edges) ? graph.edges : [];
   const viewport = graph?.viewport ?? { x: 0, y: 0, zoom: 1 };
   return {
     // 组排在成员之前、指向不存在的组的 parentId 清掉：xyflow 要求父节点在前，也防坏数据
-    nodes: normalizeFlowNodes(nodes.map(deserializeNode)),
+    nodes: normalizeFlowNodes(restoreCutOutputs(nodes.map(deserializeNode), edges)),
     edges: edges.map((edge) => ({ ...edge, ...ANIMATED_EDGE_OPTIONS })) as CanvasEdge[],
     viewport,
   };
