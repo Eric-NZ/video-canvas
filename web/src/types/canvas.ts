@@ -83,6 +83,8 @@ export type CanvasNodeData = {
   labelCache?: { name: string; coverAssetId?: string };
   /** 短剧资产元数据，只有短剧专属画布里的节点才有；没有这个字段的节点在短剧里算「未分类」 */
   drama?: NodeDrama;
+  /** 上次自动分组的组 ID，用于尊重手动解组。 */
+  dramaLayoutGroup?: string;
 };
 
 /** 角色卡节点上的一份素材引用（补充图、音频音色）：只存素材 id 和地址，不复制文件 */
@@ -184,6 +186,8 @@ export type GroupHue = "red" | "orange" | "yellow" | "green" | "cyan" | "blue" |
 
 /** 组节点携带的数据：名字和两种颜色，成员关系靠成员的 parentId */
 export type CanvasGroupData = {
+  /** 短剧工作室自动组的业务归属，独立于可修改的组名。 */
+  dramaGroup?: string;
   /** 组名 */
   label: string;
   /** 背景色，缺省为中性 */

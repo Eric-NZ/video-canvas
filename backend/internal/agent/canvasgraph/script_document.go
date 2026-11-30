@@ -61,7 +61,7 @@ func SyncScriptDocuments(g *Graph, docs []ScriptDocument) *Result {
 		return true
 	})
 	work.Edges = slices.DeleteFunc(work.Edges, func(e Edge) bool { return gone[e.Source()] || gone[e.Target()] })
-	return &Result{Graph: work, Changes: Diff(g, work)}
+	return GroupCreatedDrama(g, work)
 }
 
 func scriptPosition(g *Graph) Point {

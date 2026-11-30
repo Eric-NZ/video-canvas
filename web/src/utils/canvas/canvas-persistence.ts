@@ -59,7 +59,7 @@ export function serializeGraph(
       .filter((node) => isGroupNode(node) || !isUploading(node.data))
       .map((node) => {
         if (isGroupNode(node)) {
-          const { label, color, labelColor } = node.data;
+          const { label, color, labelColor, dramaGroup } = node.data;
           return {
             id: node.id,
             type: "group" as const,
@@ -68,6 +68,7 @@ export function serializeGraph(
             height: node.height ?? node.measured?.height ?? 0,
             data: {
               label,
+              ...(dramaGroup ? { dramaGroup } : {}),
               ...(color ? { color } : {}),
               ...(labelColor ? { labelColor } : {}),
             },
@@ -114,6 +115,7 @@ export function serializeGraph(
           ...(rest.storyboard !== undefined ? { storyboard: rest.storyboard } : {}),
           ...(rest.voiceTaskId !== undefined ? { voiceTaskId: rest.voiceTaskId } : {}),
           ...(rest.voiceAfterImage?.length ? { voiceAfterImage: rest.voiceAfterImage } : {}),
+          ...(rest.dramaLayoutGroup ? { dramaLayoutGroup: rest.dramaLayoutGroup } : {}),
           ...(rest.drama !== undefined ? { drama: rest.drama } : {}),
         };
         if (data.src?.startsWith("blob:") && !data.assetId) delete data.src;

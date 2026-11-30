@@ -55,12 +55,13 @@ func SyncSegmentVideos(g *Graph, videos []SegmentVideo, only string) *Result {
 		return remove
 	})
 	work.Edges = slices.DeleteFunc(work.Edges, func(e Edge) bool { return gone[e.Source()] || gone[e.Target()] })
-	return &Result{Graph: work, Changes: Diff(g, work)}
+	return GroupCreatedDrama(g, work)
 }
 
 func (v SegmentVideo) apply(n Node, binding map[string]any) {
 	d := n.Data()
 	d["label"] = fmt.Sprintf("视频 · 第 %d 集 · %02d", v.Episode, v.Seq+1)
+	binding["seq"] = float64(v.Seq)
 	binding["segmentId"], binding["revision"] = v.SegmentID, float64(v.Revision)
 	d["drama"] = map[string]any{"episodes": []any{float64(v.Episode)}, "video": binding}
 	delete(d, "taskId")

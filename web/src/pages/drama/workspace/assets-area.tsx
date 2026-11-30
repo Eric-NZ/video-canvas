@@ -1,3 +1,4 @@
+import { DramaLayout } from "./drama-layout";
 import { useSharedWorkspace } from "@/hooks/use-shared-workspace";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ReactFlowProvider } from "@xyflow/react";
@@ -158,7 +159,7 @@ export function DramaCanvas({
           copyOpenPath={copyOpenPath}
           containerClassName="h-full w-full"
           commandsRef={commandsRef}
-          overlay={overlay}
+          overlay={<DramaLayout>{overlay}</DramaLayout>}
         />
       </ReactFlowProvider>
       {scriptDoc && !shared && !readOnly && (

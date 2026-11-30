@@ -67,6 +67,8 @@ export interface PersistedCanvasNodeDto {
     labelCache?: { name: string; coverAssetId?: string };
     /** 短剧资产元数据（仅短剧专属画布的节点），结构见 types/canvas 的 NodeDrama */
     drama?: NodeDrama;
+    /** 上次自动分组的组 ID，用于尊重手动解组。 */
+    dramaLayoutGroup?: string;
   };
 }
 
@@ -85,6 +87,7 @@ export interface PersistedCanvasGroupDto {
   data: {
     /** 组名 */
     label: string;
+    dramaGroup?: string;
     /** 背景色 */
     color?: "red" | "orange" | "yellow" | "green" | "cyan" | "blue" | "purple" | "pink";
     /** 组名行颜色 */
