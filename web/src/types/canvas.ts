@@ -137,6 +137,8 @@ export type NodeCharacter = {
  * 其余未知字段（如别名）原样保留，改集数时不能丢。
  */
 export type NodeDrama = {
+  /** 绑定短剧里的原始文稿。 */
+  scriptDocument?: import("@/utils/drama/script-document").ScriptDocumentBinding;
   /** 片场视频绑定的片段及其乐观锁版本，用于切换采用。 */
   video?: { segmentId: string; revision: number };
   /** 资产类型；文本 / 图片 / 视频 / 音频这类普通节点可以没有 */

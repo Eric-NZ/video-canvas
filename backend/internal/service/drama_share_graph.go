@@ -19,8 +19,9 @@ type sharedAsset struct {
 	coverOnly bool
 }
 type shareGraph struct {
-	assets   map[uint64]*sharedAsset
-	segments map[string]string
+	assets    map[uint64]*sharedAsset
+	segments  map[string]string
+	scriptIDs map[string]string
 }
 
 func (g *shareGraph) ref(value any) *sharedAsset {
@@ -48,6 +49,21 @@ func (g *shareGraph) rewriteVideoIDs(obj map[string]any) {
 }
 
 func (g *shareGraph) rewriteObject(obj map[string]any) {
+	for _, field := range []string{"id", "source", "target", "key", "scene"} {
+		value, ok := obj[field].(string)
+		if !ok {
+			continue
+		}
+		prefix := ""
+		key := value
+		if strings.HasPrefix(key, "script_") {
+			prefix = "script_"
+			key = strings.TrimPrefix(key, prefix)
+		}
+		if next := g.scriptIDs[key]; next != "" && (prefix != "" || field == "key" || field == "scene") {
+			obj[field] = prefix + next
+		}
+	}
 	g.rewriteVideoIDs(obj)
 	for _, key := range []string{"segmentTaskId", "pendingTaskIds", "taskId", "errorTaskRef", "voiceTaskId", "voiceAfterImage"} {
 		delete(obj, key)

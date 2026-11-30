@@ -26,9 +26,10 @@ type CanvasProjectRepo interface {
 }
 
 type CanvasProjectService struct {
-	syncVideos func(context.Context, uint64, uint64, uint64, uint64) (bool, error)
-	repo       CanvasProjectRepo
-	coverURL   func(key string) string
+	scriptCanvas *DramaScriptCanvas
+	syncVideos   func(context.Context, uint64, uint64, uint64, uint64) (bool, error)
+	repo         CanvasProjectRepo
+	coverURL     func(key string) string
 	// bc 把节点级编辑的差异推给用户的其它在线端（浏览器）；nil 表示不推。
 	bc ws.Broadcaster
 	// modelOps 提供模型支持的生成方式，节点级编辑据此校验 mode；nil 表示不校验。
@@ -37,6 +38,11 @@ type CanvasProjectService struct {
 
 // CanvasProjectOption 是画布服务的可选依赖。
 type CanvasProjectOption func(*CanvasProjectService)
+
+// WithScriptDocuments 在打开短剧画布时同步历史剧本。
+func WithScriptDocuments(svc *DramaScriptCanvas) CanvasProjectOption {
+	return func(s *CanvasProjectService) { s.scriptCanvas = svc }
+}
 
 // WithSegmentVideos 在所有者读取短剧画布时补齐历史片段视频。
 func WithSegmentVideos(svc *DramaSegmentService) CanvasProjectOption {
@@ -98,14 +104,25 @@ func (s *CanvasProjectService) Get(ctx context.Context, userID, id uint64) (*mod
 	if errors.Is(err, repository.ErrNotFound) {
 		return nil, errcode.ErrCanvasNotFound
 	}
-	if err == nil && p.DramaID != nil && s.syncVideos != nil {
-		changed, err := s.syncVideos(ctx, userID, *p.DramaID, id, 0)
+	if err != nil || p.DramaID == nil {
+		return p, err
+	}
+	changed := false
+	if s.scriptCanvas != nil {
+		changed, err = s.scriptCanvas.Sync(ctx, userID, *p.DramaID, id)
 		if err != nil {
 			return nil, err
 		}
-		if changed {
-			return s.repo.GetByID(ctx, userID, id)
+	}
+	if s.syncVideos != nil {
+		videos, err := s.syncVideos(ctx, userID, *p.DramaID, id, 0)
+		if err != nil {
+			return nil, err
 		}
+		changed = changed || videos
+	}
+	if changed {
+		return s.repo.GetByID(ctx, userID, id)
 	}
 	return p, err
 }
