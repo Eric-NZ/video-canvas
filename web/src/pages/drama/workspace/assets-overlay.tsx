@@ -1,3 +1,4 @@
+import { DramaLayoutButton } from "./drama-layout";
 import { useSharedWorkspace } from "@/hooks/use-shared-workspace";
 import { memo, useCallback, useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
@@ -532,6 +533,9 @@ export function CanvasTools() {
   const editor = useCanvasEditor();
   return (
     <>
+      <ChromeZone position="top-right">
+        <DramaLayoutButton />
+      </ChromeZone>
       <ChromeZone position="bottom-center">
         <BottomToolbar
           orientation="horizontal"

@@ -137,11 +137,6 @@ func NewApp(cfg *config.Config) (*App, error) {
 	assetRepo := repository.NewAssetRepository(db)
 	assetSvc := service.NewAssetService(assetRepo, storeRegistry, cfg.Storage) // 同时是 provider.AssetStore 和 provider.AssetSaver
 	assetSvc.SetUploadIntents(repository.NewUploadIntentRepository(db))        // 开启浏览器直传
-	// 画布列表的封面：素材 key 换成稳定的 /files 地址并带 v=thumb 取缩略图（没有处理服务时服务端回退到原图）
-	canvasProjectSvc := service.NewCanvasProjectService(canvasProjectRepo,
-		service.WithCoverURL(func(key string) string { return assetSvc.FileURL(key) + "?v=thumb" }),
-		service.WithCanvasBroadcaster(hub),                             // 节点级编辑写库后推 canvas.patch
-		service.WithCanvasModelOps(service.RegistryModelOps(aiCfgSvc))) // 按模型能力校验 mode，与 Agent 一致
 	// 图片处理服务：给素材所在存储配置的云厂商缩略图 / 视频封面；素材服务通过它解析 /files?v=thumb|poster
 	processorSvc := service.NewImageProcessorService(repository.NewImageProcessorRepository(db), storageRepo, storeRegistry, service.NewHTTPProcessorFetcher())
 	assetSvc.SetVariantResolver(processorSvc)
@@ -209,9 +204,16 @@ func NewApp(cfg *config.Config) (*App, error) {
 		Repo: dramaPresetRepo, Stores: storeRegistry, Audit: auditRepo,
 	})
 	dramaCanvasRepo := repository.NewDramaCanvasRepository(db)
+	scriptCanvas := service.NewDramaScriptCanvas(dramaRepo, dramaCanvasRepo, hub)
 	dramaCanvasSvc := service.NewDramaCanvasService(dramaCanvasRepo, hub)
 	// 片段服务也管片场里的故事板：后端写短剧画布上的故事板节点，任务结束后把结果写回
 	dramaSegments := service.NewDramaSegmentService(service.DramaSegmentDeps{Repo: dramaRepo, Tasks: taskSvc, Assets: assetSvc, Broadcaster: hub, Canvas: dramaCanvasRepo})
+	// 画布列表的封面：素材 key 换成稳定的 /files 地址并带 v=thumb 取缩略图（没有处理服务时服务端回退到原图）
+	canvasProjectSvc := service.NewCanvasProjectService(canvasProjectRepo,
+		service.WithCoverURL(func(key string) string { return assetSvc.FileURL(key) + "?v=thumb" }),
+		service.WithSegmentVideos(dramaSegments), service.WithScriptDocuments(scriptCanvas),
+		service.WithCanvasBroadcaster(hub),                             // 节点级编辑写库后推 canvas.patch
+		service.WithCanvasModelOps(service.RegistryModelOps(aiCfgSvc))) // 按模型能力校验 mode，与 Agent 一致
 	// 短剧和环节协议层共用同一个 LLM 网关实例，渠道限流（RPS / 并发）才是对两者合计生效。
 	textGateway := llmgateway.New(llmgateway.Options{IPAllowed: outboundIPPolicy(cfg), Observer: llmlog.Observer{}})
 	var dramaPresets service.DramaPromptPresetRepo
@@ -219,8 +221,8 @@ func NewApp(cfg *config.Config) (*App, error) {
 		dramaPresets = repository.NewDramaPromptPresetRepository(db)
 	}
 	dramaSvc := service.NewDramaService(service.DramaDeps{
-		Presets: dramaPresets,
-		Repo:    dramaRepo, Settings: dramaRepo, Skills: skillSvc, Registry: aiCfgSvc, Streamer: textGateway, Secrets: aiCfgSvc, Canvas: dramaCanvasSvc, Broadcaster: hub, Credits: settingsSvc,
+		ScriptCanvas: scriptCanvas, Presets: dramaPresets,
+		Repo: dramaRepo, Settings: dramaRepo, Skills: skillSvc, Registry: aiCfgSvc, Streamer: textGateway, Secrets: aiCfgSvc, Canvas: dramaCanvasSvc, Broadcaster: hub, Credits: settingsSvc,
 		Segments: dramaSegments, CanvasAssets: canvasProjectRepo,
 		Compose: videoframe.New(videoframe.Options{Timeout: 30 * time.Minute}), Assets: assetSvc, // 实际超时由合成任务按成片时长决定
 		// 列表封面：资产画布里第一张生成成功的图，和画布列表一样取缩略图

@@ -25,6 +25,10 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { useCanvasHistoryContext } from "@/hooks/use-canvas-history";
+import { boundSegmentVideo } from "@/utils/drama/segment-video";
+import { updateSegment } from "@/api/drama";
+import { dramaErrorMessage } from "@/api/drama/errors";
+import { useCanvasReadOnly } from "@/utils/canvas/read-only";
 import { useNow } from "@/hooks/use-now";
 import { SPRING } from "@/lib/motion";
 import { cn } from "@/lib/utils";
@@ -240,6 +244,7 @@ export function NodeHistoryDialog() {
   const node = useNodesData<CanvasNode>(nodeId ?? "");
   const { updateNodeData, getNode, getNodes, setNodes } = useReactFlow<CanvasNode, CanvasEdge>();
   const history = useCanvasHistoryContext();
+  const readOnly = useCanvasReadOnly();
 
   const [fullscreen, setFullscreen] = useState(false);
   const [zoom, setZoom] = useState<LightboxTarget | null>(null);
@@ -273,13 +278,23 @@ export function NodeHistoryDialog() {
         if (verdict.reason) toast(verdict.reason);
         return;
       }
+      const video = boundSegmentVideo(nodeId, data);
+      if (video) {
+        if (readOnly) return;
+        const chosenTaskId = outputs.find((o) => o.id === outputId)?.segmentTaskId;
+        if (chosenTaskId)
+          void updateSegment(video.segmentId, { revision: video.revision, chosenTaskId }).catch(
+            (error) => toast.error(dramaErrorMessage(error, "切换采用版本失败")),
+          );
+        return;
+      }
       history?.record();
       updateNodeData(nodeId, (current) => {
         const patch = selectOutput(current.data, outputId);
         return patch ? { ...patch, status: "done", error: null } : {};
       });
     },
-    [data, history, nodeId, updateNodeData],
+    [data, history, nodeId, outputs, readOnly, updateNodeData],
   );
 
   const addToCanvas = useCallback(

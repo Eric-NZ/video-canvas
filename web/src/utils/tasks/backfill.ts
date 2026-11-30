@@ -1,3 +1,4 @@
+import { boundSegmentVideo } from "@/utils/drama/segment-video";
 import type { TaskView } from "@/api/generation-task/type";
 import type { CanvasNodeData, NodeOutput } from "@/types";
 import { activeOutputIdOf, appendOutputs, readOutputs, selectOutput } from "@/utils/canvas/outputs";
@@ -189,6 +190,7 @@ export function applyBackfill<N extends BackfillNode>(
   const events: BackfillEvent[] = [];
   let changed = false;
   const next = nodes.map((node) => {
+    if (boundSegmentVideo(node.id, node.data)) return node;
     const ids = [
       ...new Set([
         ...(node.data.taskId ? [node.data.taskId] : []),

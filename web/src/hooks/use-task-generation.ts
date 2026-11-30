@@ -4,9 +4,10 @@ import { toast } from "sonner";
 
 import { REMOTE_KIND_OF_NODE } from "@/constants/canvas";
 import type { CanvasEdge, CanvasNode, CanvasNodeData } from "@/types";
+import { boundSegmentVideo } from "@/utils/drama/segment-video";
 import { useCurrentCanvasId } from "@/utils/canvas/canvas-id";
 import { releaseObjectUrl } from "@/utils/canvas/media";
-import { cancelTasks, submitCanvasTasks } from "@/utils/tasks/gateway";
+import { cancelTasks, submitCanvasTasks, submitSegmentTask } from "@/utils/tasks/gateway";
 import {
   buildSubmittedPatch,
   describeSubmitError,
@@ -32,7 +33,7 @@ export type TaskGeneration = ReturnType<typeof useTaskGeneration>;
  * 一个都没成功时节点不动，把原因交回调用方就地提示。
  */
 export function useTaskGeneration(nodeId: string, nodeKind: TaskNodeKind) {
-  const { updateNodeData } = useReactFlow<CanvasNode, CanvasEdge>();
+  const { updateNodeData, getNode } = useReactFlow<CanvasNode, CanvasEdge>();
   const canvasId = useCurrentCanvasId();
   const [submitting, setSubmitting] = useState(false);
   const [cancelling, setCancelling] = useState(false);
@@ -61,6 +62,28 @@ export function useTaskGeneration(nodeId: string, nodeKind: TaskNodeKind) {
       const count = Math.max(1, args.count ?? 1);
       try {
         // 幂等键、重试、快照入库、刷新余额都在统一入口里（utils/tasks/gateway.ts）
+        const data = getNode(nodeId)?.data;
+        const video = boundSegmentVideo(nodeId, data);
+        if (video) {
+          let submitted = 0;
+          for (let i = 0; i < count; i++) {
+            try {
+              await submitSegmentTask(video.segmentId, {
+                model_id: args.modelKey,
+                editor_prompt: String(data?.params?.prompt ?? data?.prompt ?? ""),
+                input: args.input,
+              });
+              submitted++;
+            } catch (error) {
+              if (!submitted) throw error;
+              toast.warning(
+                `已提交 ${submitted}/${count} 个视频：${describeSubmitError(error).message}`,
+              );
+              break;
+            }
+          }
+          return { ok: true };
+        }
         const items = await submitCanvasTasks({
           kind: REMOTE_KIND_OF_NODE[nodeKind],
           model_id: args.modelKey,
@@ -107,7 +130,7 @@ export function useTaskGeneration(nodeId: string, nodeKind: TaskNodeKind) {
         setSubmitting(false);
       }
     },
-    [canvasId, nodeId, nodeKind, updateNodeData],
+    [canvasId, getNode, nodeId, nodeKind, updateNodeData],
   );
 
   /** 取消任务；传多个（节点的全部进行中任务）时逐个取消 */

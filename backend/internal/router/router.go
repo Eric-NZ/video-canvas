@@ -163,6 +163,7 @@ func New(mode, jwtSecret string, h Handlers) *gin.Engine {
 		canvas.POST("", h.CanvasProject.Create)
 		canvas.GET("", h.CanvasProject.List)
 		canvas.GET("/:id", h.CanvasProject.Get)
+		canvas.POST("/:id/drama-layout", h.CanvasProject.DramaLayout)
 		canvas.PUT("/:id", h.CanvasProject.Update)
 		canvas.DELETE("/:id", h.CanvasProject.Delete)
 		canvas.GET("/:id/export", h.CanvasTransfer.Export)

@@ -84,6 +84,7 @@ type DramaModelStreamer interface {
 
 // DramaDeps 短剧服务依赖，文本步骤用后台的 Agent 模型：Registry 选模型，Streamer 经 LLM 网关请求渠道，Secrets 取渠道 Key。
 type DramaDeps struct {
+	ScriptCanvas *DramaScriptCanvas
 	Settings     DramaSettingsRepo
 	Presets      DramaPromptPresetRepo
 	Skills       DramaSkills
@@ -105,6 +106,7 @@ type DramaDeps struct {
 
 // DramaService 短剧项目和固定流水线的业务入口。
 type DramaService struct {
+	scriptCanvas *DramaScriptCanvas
 	settings     DramaSettingsRepo
 	presets      DramaPromptPresetRepo
 	skills       DramaSkills
@@ -126,7 +128,7 @@ type DramaService struct {
 
 // NewDramaService 创建短剧服务，不启动后台任务。
 func NewDramaService(d DramaDeps) *DramaService {
-	return &DramaService{settings: d.Settings, presets: d.Presets, skills: d.Skills, repo: d.Repo, registry: d.Registry, streamer: d.Streamer, secrets: d.Secrets, canvas: d.Canvas, bc: d.Broadcaster, credits: d.Credits, canvasAssets: d.CanvasAssets, segments: d.Segments, compose: d.Compose, assets: d.Assets, covers: d.Covers, coverURL: d.CoverURL, retryDelays: dramaRetryDelays}
+	return &DramaService{scriptCanvas: d.ScriptCanvas, settings: d.Settings, presets: d.Presets, skills: d.Skills, repo: d.Repo, registry: d.Registry, streamer: d.Streamer, secrets: d.Secrets, canvas: d.Canvas, bc: d.Broadcaster, credits: d.Credits, canvasAssets: d.CanvasAssets, segments: d.Segments, compose: d.Compose, assets: d.Assets, covers: d.Covers, coverURL: d.CoverURL, retryDelays: dramaRetryDelays}
 }
 
 // Create 校验原文和风格，在同一事务建立项目、画布与首个研读任务。
@@ -390,6 +392,9 @@ func (s *DramaService) Update(ctx context.Context, userID, id uint64, req *model
 	})
 	if err != nil {
 		return nil, dramaError(err)
+	}
+	if req.OutlineMD != nil {
+		s.publishDrama(ctx, userID, id)
 	}
 	return s.Get(ctx, userID, id)
 }

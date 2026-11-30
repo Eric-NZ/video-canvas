@@ -1,5 +1,6 @@
+import { DramaLayout } from "./drama-layout";
 import { useSharedWorkspace } from "@/hooks/use-shared-workspace";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ReactFlowProvider } from "@xyflow/react";
 import { Frame, LayoutGrid, Loader2, type LucideIcon } from "lucide-react";
 
@@ -25,13 +26,18 @@ import { BreakdownProgress } from "./breakdown-progress";
 import { useWorkspace } from "./context";
 import { NodeEpisodesButton } from "./node-episodes";
 
+import { OpenScriptDocument, type ScriptDocumentBinding } from "@/utils/drama/script-document";
+const ScriptDocumentDialog = lazy(() => import("./script-document-dialog"));
+
 /** 短剧画布的添加菜单：没有导演台（短剧一期不做 3D 预演），其余同无限画布；引用要稳定 */
 const buildMenuItems = (disabled: (kind: NodeKind) => boolean) =>
   buildAddNodeItems(disabled).filter((item) => item.value !== "director");
 
 /** 节点功能区追加「出现集数」（故事板节点跟着片段走，不给改）；模块级函数，引用稳定 */
 const renderToolbarExtra = ({ id, data }: { id: string; data: CanvasNodeData }) =>
-  isBoardNode(data) ? null : <NodeEpisodesButton id={id} data={data} />;
+  isBoardNode(data) || data.drama?.scriptDocument ? null : (
+    <NodeEpisodesButton id={id} data={data} />
+  );
 
 /** 空节点（无素材无历史）也显示功能区：拆解出来的资产大多是空节点，但「出现集数」必须能用；导演台除外 */
 const toolbarVisible = (data: CanvasNodeData) => data.kind !== "director";
@@ -63,6 +69,7 @@ export function DramaCanvas({
   onSaved?: (graph: CanvasGraphDto) => void;
 }) {
   const { drama } = useWorkspace();
+  const [scriptDoc, setScriptDoc] = useState<ScriptDocumentBinding | null>(null);
   const shared = useSharedWorkspace();
   const canvasId = drama.canvasId;
   /** 被要求让位前先存盘：编辑器的 saveNow 经这个 ref 交出来 */
@@ -132,28 +139,35 @@ export function DramaCanvas({
     );
   }
   return (
-    <ReactFlowProvider>
-      <CanvasEditor
-        key={`${canvasId}:${current.canvas.version}:${mountSeq}`}
-        canvas={current.canvas}
-        recovery={current.recovery}
-        onConflict={(latest) => replace({ canvas: latest, recovery: null })}
-        readOnly={!!shared || readOnly}
-        takeoverState={lock.takeoverState}
-        onTakeover={shared ? undefined : lock.takeover}
-        saveRef={saveRef}
-        onSaved={onSaved}
-        menuItems={buildMenuItems}
-        onNodeCreate={onNodeCreate}
-        toolbarExtra={renderToolbarExtra}
-        toolbarVisible={toolbarVisible}
-        confirmDeleteNodes={confirmDeleteNodes}
-        copyOpenPath={copyOpenPath}
-        containerClassName="h-full w-full"
-        commandsRef={commandsRef}
-        overlay={overlay}
-      />
-    </ReactFlowProvider>
+    <OpenScriptDocument.Provider value={shared || readOnly ? null : setScriptDoc}>
+      <ReactFlowProvider>
+        <CanvasEditor
+          key={`${canvasId}:${current.canvas.version}:${mountSeq}`}
+          canvas={current.canvas}
+          recovery={current.recovery}
+          onConflict={(latest) => replace({ canvas: latest, recovery: null })}
+          readOnly={!!shared || readOnly}
+          takeoverState={lock.takeoverState}
+          onTakeover={shared ? undefined : lock.takeover}
+          saveRef={saveRef}
+          onSaved={onSaved}
+          menuItems={buildMenuItems}
+          onNodeCreate={onNodeCreate}
+          toolbarExtra={renderToolbarExtra}
+          toolbarVisible={toolbarVisible}
+          confirmDeleteNodes={confirmDeleteNodes}
+          copyOpenPath={copyOpenPath}
+          containerClassName="h-full w-full"
+          commandsRef={commandsRef}
+          overlay={<DramaLayout>{overlay}</DramaLayout>}
+        />
+      </ReactFlowProvider>
+      {scriptDoc && !shared && !readOnly && (
+        <Suspense fallback={null}>
+          <ScriptDocumentDialog doc={scriptDoc} onClose={() => setScriptDoc(null)} />
+        </Suspense>
+      )}
+    </OpenScriptDocument.Provider>
   );
 }
 
