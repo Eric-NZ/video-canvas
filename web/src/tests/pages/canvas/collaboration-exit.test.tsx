@@ -1,9 +1,55 @@
 import { expect, mock, spyOn, test } from "bun:test";
+import { useState } from "react";
 
 import { installDom, installStaticMotionDom } from "@/tests/helpers/dom";
 import { ApiError } from "@/utils/requests/request";
 import service from "@/utils/requests/service";
+import { createCanvasCollaborationAdapters } from "@/hooks/use-canvas-collaboration-adapters";
 import { dispatchCanvasRoomMessage } from "@/utils/ws/canvas-room";
+
+test("画布归档先保存并确认影响范围，范围变化后需要重新确认", async () => {
+  const dom = await installDom();
+  const { CanvasArchiveDialog } =
+    await import("@/components/canvas-workbench/canvas-archive-dialog");
+  const { createCanvasArchiveAdapter } = await import("@/hooks/use-canvas-collaboration-adapters");
+  const first = { title: "待归档画布", revision: 10, preview: "first", editors: 2, viewers: 1 };
+  const second = { ...first, revision: 11, preview: "second", editors: 3 };
+  const { promise: saving, resolve: finishSaving } = Promise.withResolvers<boolean>();
+  const saveNow = mock(() => Promise.resolve(true)).mockImplementationOnce(() => saving);
+  const get = spyOn(service, "get").mockResolvedValueOnce(first).mockResolvedValue(second);
+  const post = spyOn(service, "post")
+    .mockRejectedValueOnce(new ApiError("成员变化", 30002, 409))
+    .mockResolvedValue({ archived: true });
+  const finish = mock(() => {});
+  const adapter = createCanvasArchiveAdapter("archive", finish, 3);
+  const view = await dom.mount(
+    <CanvasArchiveDialog open onOpenChange={() => {}} saveNow={saveNow} adapter={adapter} />,
+  );
+  try {
+    expect(get).not.toHaveBeenCalled();
+    await dom.act(async () => finishSaving(true));
+    const dialog = () => document.querySelector('[role="alertdialog"]');
+    const confirm = () => dom.click(document.querySelector('[data-slot="alert-dialog-action"]'));
+    expect(dialog()?.textContent).toContain("2 位编辑者、1 位查看者");
+    expect(dialog()?.textContent).toContain("失去访问权限");
+    expect(post).not.toHaveBeenCalled();
+    await confirm();
+    expect(dialog()?.textContent).toContain("3 位编辑者");
+    expect(post).toHaveBeenCalledTimes(1);
+    expect(finish).not.toHaveBeenCalled();
+    await confirm();
+    expect(post.mock.calls.map(([url, payload]) => [url, payload])).toEqual([
+      ["/canvas/archive/management", { archive: true, revision: 10, preview: "first", epoch: 3 }],
+      ["/canvas/archive/management", { archive: true, revision: 11, preview: "second", epoch: 3 }],
+    ]);
+    expect(finish).toHaveBeenCalledTimes(1);
+  } finally {
+    await view.unmount();
+    get.mockRestore();
+    post.mockRestore();
+    dom.restore();
+  }
+});
 
 test("关闭协作显示成员影响，确认过期后重新预览并再次确认", async () => {
   const dom = await installDom();
@@ -24,6 +70,7 @@ test("关闭协作显示成员影响，确认过期后重新预览并再次确�
   const view = await dom.mount(
     <CanvasModeDialog
       canvasId="mode"
+      adapter={createCanvasCollaborationAdapters({ canvasId: "mode", getEpoch: () => 3 }).mode}
       active={false}
       open
       onOpenChange={() => {}}
@@ -54,10 +101,21 @@ test("关闭协作显示成员影响，确认过期后重新预览并再次确�
 
 test("编辑者必须确认才能退出协作，失败后可以重试", async () => {
   const dom = await installDom();
-  const { CollaborationExit } = await import("@/pages/canvas/collaboration");
+  const { CanvasExitDialog } = await import("@/components/canvas-workbench/canvas-exit-dialog");
   const { promise: pending, reject } = Promise.withResolvers<void>();
   const finish = mock(() => Promise.resolve()).mockImplementationOnce(() => pending);
-  const view = await dom.mount(<CollaborationExit onConfirm={finish} />);
+  function ExitAction() {
+    const [open, setOpen] = useState(false);
+    return (
+      <>
+        <button type="button" onClick={() => setOpen(true)}>
+          退出协作
+        </button>
+        <CanvasExitDialog kind="collaboration" open={open} setOpen={setOpen} onConfirm={finish} />
+      </>
+    );
+  }
+  const view = await dom.mount(<ExitAction />);
   try {
     const trigger = view.container.querySelector("button");
     expect(trigger?.textContent).toBe("退出协作");
@@ -123,6 +181,11 @@ test.each([
       });
       expect(view.container.querySelector('[role="status"]')?.textContent).toContain(message);
       expect(view.container.textContent).not.toContain("关闭前的画布");
+      const reason = href ? "ended" : "revoked";
+      expect(
+        view.container.querySelector(`[data-canvas-session-ended="${reason}"]`),
+      ).not.toBeNull();
+      expect(view.container.querySelector("[data-canvas-workbench]")).toBeNull();
       const canvasLink = [...view.container.querySelectorAll("a")].find((link) =>
         link.getAttribute("href")?.startsWith("/canvas/closed"),
       );

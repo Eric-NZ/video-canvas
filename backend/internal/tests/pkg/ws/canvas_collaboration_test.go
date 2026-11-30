@@ -48,6 +48,33 @@ func TestCanvasCollaborationNoticeRechecksAuthorization(t *testing.T) {
 	}
 }
 
+func TestCanvasTaskNoticeOnlyReachesEditors(t *testing.T) {
+	const canvas = "task-notices"
+	room := CanvasCollaborationChannel(canvas)
+	hub := NewHub(WithAuthorizer(func(_ context.Context, _ uint64, channel string) bool {
+		return channel == room
+	}))
+	defer hub.Close()
+	bus := NewCanvasCollaborationBus(hub, nil, func(_ context.Context, userID uint64, channel string) bool {
+		return userID == 1 && channel == room
+	})
+	editor, viewer := hub.NewClient(nil, 1), hub.NewClient(nil, 2)
+	if !hub.Register(editor) || !hub.Register(viewer) {
+		t.Fatal("连接未注册")
+	}
+	defer hub.WaitGroup().Add(-2)
+	editor.Subscribe(t.Context(), room)
+	viewer.Subscribe(t.Context(), room)
+	editor.Drain()
+	viewer.Drain()
+	for range 3 {
+		bus.Notice(t.Context(), CanvasCollaborationNotice{CanvasID: canvas, Epoch: 1, TasksChanged: true})
+	}
+	if editor.Pending() != 1 || viewer.Pending() != 0 {
+		t.Fatalf("任务刷新信号应合并且仅发送给编辑成员: %d, %d", editor.Pending(), viewer.Pending())
+	}
+}
+
 func TestCanvasCollaborationSlowReceiver(t *testing.T) {
 	const canvas = "slow-receiver"
 	room := CanvasCollaborationChannel(canvas)

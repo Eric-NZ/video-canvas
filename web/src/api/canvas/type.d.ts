@@ -2,13 +2,18 @@ import type { CanvasVersion } from "@/utils/canvas/collaboration-version";
 
 import type { DirectorScene, NodeCharacter, NodeDrama, NodeOutput, NodeStoryboard } from "@/types";
 
-export interface CanvasModePreviewDto {
+export interface CanvasArchivePreviewDto {
   title: string;
   revision: CanvasVersion;
   preview: string;
   editors: number;
   viewers: number;
+}
+
+export interface CanvasModePreviewDto extends CanvasArchivePreviewDto {
   active: boolean;
+  currentActive?: boolean;
+  epoch?: CanvasVersion;
 }
 
 /** 持久化到后端的画布节点 */

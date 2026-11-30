@@ -17,7 +17,9 @@ test("提及提醒按顺序定位节点，刷新后保留已读进度并清理�
     return { items: query && "after" in query && query.after === "first" ? items.slice(1) : items };
   });
   const open = (id: string) => followed.push(id);
-  const mount = () => dom.mount(<CanvasMentionNotice canvasId="c1" epoch={3} open={open} />);
+  const adapter = createCanvasCollaborationAdapters({ canvasId: "c1", getEpoch: () => 3 }).mentions;
+  const mount = () =>
+    dom.mount(<CanvasMentionNotice canvasId="c1" epoch={3} open={open} adapter={adapter} />);
   let view = await mount();
   try {
     await dom.flush();
@@ -39,3 +41,4 @@ test("提及提醒按顺序定位节点，刷新后保留已读进度并清理�
     dom.restore();
   }
 });
+import { createCanvasCollaborationAdapters } from "@/hooks/use-canvas-collaboration-adapters";

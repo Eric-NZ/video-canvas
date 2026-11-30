@@ -32,7 +32,7 @@ function sharedLayout(graph: CanvasGraphDto): ReturnType<typeof deserializeGraph
   };
 }
 
-type SharedSceneProps = {
+export type SharedSceneProps = {
   graph: CanvasGraphDto;
   overlay: (minimap: boolean, setMinimap: (open: boolean) => void) => ReactNode;
   embedded?: boolean;

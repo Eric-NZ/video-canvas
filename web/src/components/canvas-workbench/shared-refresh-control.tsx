@@ -4,9 +4,7 @@ import { ChevronDown } from "lucide-react";
 import { ChromeButton } from "@/components/canvas/chrome/chrome";
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from "@/components/ui/popover";
 import { Slider } from "@/components/ui/slider";
-
-export const DEFAULT_SHARED_REFRESH_SECONDS = 15;
-export const MAX_SHARED_REFRESH_SECONDS = 60;
+import { MAX_SHARED_REFRESH_SECONDS } from "@/utils/canvas/shared-refresh";
 
 export function SharedRefreshControl({
   enabled,

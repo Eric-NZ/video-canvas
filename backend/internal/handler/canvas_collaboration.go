@@ -89,6 +89,17 @@ func (h *CanvasCollaborationHandler) ArchivePreview(c *gin.Context) {
 	if !ok {
 		return
 	}
+	var query struct {
+		Receipt *string `form:"archive_receipt" binding:"omitnil,len=64,hexadecimal"`
+	}
+	if !BindQuery(c, &query) {
+		return
+	}
+	if query.Receipt != nil {
+		archived, err := h.service.ArchiveReceipt(c.Request.Context(), currentUserID(c), canvas, *query.Receipt)
+		collaborationReply(c, gin.H{"archived": archived}, err)
+		return
+	}
 	preview, err := h.service.ArchivePreview(c.Request.Context(), currentUserID(c), canvas)
 	if err != nil {
 		response.Fail(c, err)

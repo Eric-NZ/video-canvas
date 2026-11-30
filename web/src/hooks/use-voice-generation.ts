@@ -1,11 +1,12 @@
-import { useCallback, useContext, useRef, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { useReactFlow } from "@xyflow/react";
 
 import type { ModelInfo } from "@/api/model/type";
 import { useRemoteModels } from "@/hooks/use-models";
 import { useTask } from "@/store/tasks";
 import type { CanvasNode, CanvasNodeData } from "@/types";
-import { CanvasGenerationContext, useCurrentCanvasId } from "@/utils/canvas/canvas-id";
+import { useCurrentCanvasId } from "@/utils/canvas/canvas-id";
+import { useCanvasGeneration } from "./canvas-generation-adapter";
 import { withVoiceModel } from "@/utils/characters/voice-history";
 import {
   buildVoiceInput,
@@ -27,8 +28,8 @@ import { describeSubmitError, settleSubmission } from "@/utils/tasks/submit";
 export function useVoiceGeneration(id: string, data: CanvasNodeData) {
   const { updateNodeData } = useReactFlow<CanvasNode>();
   const canvasId = useCurrentCanvasId();
-  const collaboration = useContext(CanvasGenerationContext);
-  const unavailable = collaboration && !collaboration.canGenerate ? "没有协作生成权限" : undefined;
+  const generation = useCanvasGeneration();
+  const unavailable = !generation.canGenerate ? "没有生成权限" : undefined;
   const remote = useRemoteModels("audio");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -81,8 +82,8 @@ export function useVoiceGeneration(id: string, data: CanvasNodeData) {
       lockRef.current = true;
       setSubmitting(true);
       try {
-        const revision = await collaboration?.confirmGeneration(id, model.key, built.input);
-        if (collaboration && !revision) return fail("画布修改尚未同步，请稍后重试");
+        const prepared = await generation.prepare(id, model.key, built.input);
+        if (!prepared) return fail("画布修改尚未同步，请稍后重试");
         const items = await submitCanvasTasks(
           {
             kind: "audio",
@@ -90,15 +91,13 @@ export function useVoiceGeneration(id: string, data: CanvasNodeData) {
             canvas_id: canvasId,
             node_id: voiceNodeId(id),
             input: built.input,
-            ...(collaboration && revision
-              ? { collaboration: { epoch: collaboration.epoch, revision } }
-              : {}),
+            ...prepared,
           },
           idempotencyKey,
         );
         const { taskIds, failures } = settleSubmission(items);
         if (taskIds.length === 0) return fail(failures[0]?.message ?? "提交失败，请稍后重试");
-        if (!collaboration) updateNodeData(id, { voiceTaskId: taskIds[0] });
+        if (!prepared.collaboration) updateNodeData(id, { voiceTaskId: taskIds[0] });
         return null;
       } catch (caught) {
         return fail(describeSubmitError(caught).message);
@@ -107,7 +106,7 @@ export function useVoiceGeneration(id: string, data: CanvasNodeData) {
         setSubmitting(false);
       }
     },
-    [canvasId, collaboration, data.assetId, id, model, unavailable, updateNodeData],
+    [canvasId, generation, data.assetId, id, model, unavailable, updateNodeData],
   );
 
   /** 选音频模型：写进节点数据，和提示词一样随画布保存 */

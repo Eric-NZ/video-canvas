@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { exportCanvas } from "@/api/canvas";
@@ -14,7 +14,8 @@ export function useCanvasExport(
   const [cancelling, setCancelling] = useState(false);
   const transfer = useRef<TransferCancel | null>(null);
 
-  useEffect(() => () => transfer.current?.cancel(), []);
+  const dispose = useCallback(() => transfer.current?.cancel(), []);
+  useEffect(() => dispose, [dispose]);
 
   const startExport = async () => {
     if (transfer.current) return;
@@ -43,5 +44,5 @@ export function useCanvasExport(
     transfer.current.cancel();
   };
 
-  return { exporting, cancelling, startExport, cancelExport };
+  return { exporting, cancelling, startExport, cancelExport, dispose };
 }

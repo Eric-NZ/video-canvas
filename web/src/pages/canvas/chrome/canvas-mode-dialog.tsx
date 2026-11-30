@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 
-import { getCollaborationModePreview, setCollaborationMode } from "@/api/canvas/collaboration";
 import type { CanvasModePreviewDto } from "@/api/canvas/type";
+import type { CanvasModeAdapter } from "@/components/canvas-workbench/canvas-session";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -21,6 +21,7 @@ export function CanvasModeDialog({
   onOpenChange,
   beforeConfirm,
   onChanged,
+  adapter,
 }: {
   canvasId: string;
   active: boolean;
@@ -28,6 +29,7 @@ export function CanvasModeDialog({
   onOpenChange: (open: boolean) => void;
   beforeConfirm?: () => Promise<boolean>;
   onChanged: () => void;
+  adapter: CanvasModeAdapter;
 }) {
   const [impact, setImpact] = useState<CanvasModePreviewDto | null>(null);
   const [busy, setBusy] = useState(false);
@@ -37,7 +39,7 @@ export function CanvasModeDialog({
   useEffect(() => {
     if (!open) return;
     let current = true;
-    void getCollaborationModePreview(canvasId, active).then(
+    void adapter.preview(active).then(
       (result) => {
         if (current) setImpact(result);
       },
@@ -48,7 +50,7 @@ export function CanvasModeDialog({
     return () => {
       current = false;
     };
-  }, [open, canvasId, active, attempt]);
+  }, [adapter, open, canvasId, active, attempt]);
 
   const close = () => {
     setImpact(null);
@@ -65,7 +67,7 @@ export function CanvasModeDialog({
         setError("请先同步修改并处理冲突。");
         return;
       }
-      await setCollaborationMode(canvasId, impact.revision, active, impact.preview);
+      await adapter.set(impact.revision, active, impact.preview);
       close();
       onChanged();
     } catch (failure) {

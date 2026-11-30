@@ -3,12 +3,8 @@ import type { CanvasVersion } from "@/utils/canvas/collaboration-version";
 import { useEffect, useRef, useState } from "react";
 import { ChevronDown, Crosshair, History, LoaderCircle, RefreshCw } from "lucide-react";
 
-import {
-  copyCanvasHistoricalSnapshot,
-  getCanvasHistoricalSnapshot,
-  getCanvasHistory,
-  type CanvasHistoryEntry,
-} from "@/api/canvas/collaboration";
+import type { CanvasHistoryEntry } from "@/api/canvas/collaboration";
+import type { CanvasHistoryAdapter } from "@/components/canvas-workbench/canvas-session";
 import type { CanvasDetailDto } from "@/api/canvas/type";
 import { SharedCanvasScene } from "@/components/canvas-editor/shared-scene";
 import { Button } from "@/components/ui/button";
@@ -44,11 +40,13 @@ export function CanvasVersionHistory({
   epoch,
   locate,
   openCopy,
+  adapter,
 }: {
   canvasId: string;
   epoch: CanvasVersion;
   locate: (id: string) => boolean;
   openCopy?: (id: string) => void;
+  adapter: Omit<CanvasHistoryAdapter, "open">;
 }) {
   const [rows, setRows] = useState<CanvasHistoryEntry[]>();
   const [before, setBefore] = useState<CanvasVersion>();
@@ -64,7 +62,7 @@ export function CanvasVersionHistory({
   useEffect(() => {
     const controller = new AbortController();
     session.current = controller.signal;
-    void getCanvasHistory(canvasId, epoch, undefined, controller.signal).then(
+    void adapter.list(undefined, controller.signal).then(
       (page) => {
         if (controller.signal.aborted) return;
         setRows(page.entries);
@@ -78,7 +76,7 @@ export function CanvasVersionHistory({
       },
     );
     return () => controller.abort();
-  }, [canvasId, epoch, reload]);
+  }, [adapter, canvasId, epoch, reload]);
 
   const next = async () => {
     if (!before || busy) return;
@@ -86,7 +84,7 @@ export function CanvasVersionHistory({
     setBusy(true);
     setError("");
     try {
-      const page = await getCanvasHistory(canvasId, epoch, before, signal ?? undefined);
+      const page = await adapter.list(before, signal ?? undefined);
       if (signal?.aborted) return;
       setRows((current) => [...(current ?? []), ...page.entries]);
       setBefore(page.before);
@@ -103,7 +101,7 @@ export function CanvasVersionHistory({
     setBusy(true);
     setError("");
     try {
-      const result = await getCanvasHistoricalSnapshot(canvasId, epoch, revision, signal);
+      const result = await adapter.snapshot(revision, signal);
       if (!signal.aborted) setSnapshot(result);
     } catch {
       if (!signal.aborted) setError("此版本暂时无法预览，可能已超出历史保留范围。");
@@ -120,7 +118,7 @@ export function CanvasVersionHistory({
     setBusy(true);
     setError("");
     try {
-      const result = await copyCanvasHistoricalSnapshot(canvasId, epoch, revision, opId, signal);
+      const result = await adapter.copy(revision, opId, signal);
       if (signal.aborted) return;
       setCopies((current) => ({ ...current, [revision]: String(result.id) }));
       setConfirmCopy(false);

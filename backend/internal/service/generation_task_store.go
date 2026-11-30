@@ -197,7 +197,7 @@ func (s *GenerationTaskService) MarkPolled(ctx context.Context, t *model.Generat
 		return false, err
 	}
 	if changed {
-		s.publish(ctx, updated)
+		s.publishTaskUpdate(ctx, updated, status != t.Status)
 	}
 	return true, nil
 }

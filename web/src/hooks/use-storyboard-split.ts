@@ -1,4 +1,4 @@
-import { useCallback, useContext, useEffect, useRef } from "react";
+import { useCallback, useEffect, useRef } from "react";
 import { useReactFlow, useStore } from "@xyflow/react";
 import { toast } from "sonner";
 
@@ -13,7 +13,9 @@ import {
   type SplitState,
 } from "@/store/storyboard-split";
 import type { CanvasEdge, CanvasNode } from "@/types";
-import { CanvasGenerationContext, useCurrentCanvasId } from "@/utils/canvas/canvas-id";
+import { useCurrentCanvasId } from "@/utils/canvas/canvas-id";
+import { useOptionalCanvasSession } from "@/components/canvas-workbench/canvas-session";
+import { useCanvasGeneration } from "./canvas-generation-adapter";
 import { ApiError } from "@/utils/requests/request";
 import { emptyStoryboard, normalizeStoryboard } from "@/utils/storyboard/shots";
 import { forgetSplit, recallSplit, rememberSplit } from "@/utils/storyboard/split-memory";
@@ -58,28 +60,23 @@ const SPLIT_JOB_NOT_FOUND = 30017;
  */
 export function useStoryboardSplitAction(id: string) {
   const canvasId = useCurrentCanvasId();
-  const collaboration = useContext(CanvasGenerationContext);
+  const generation = useCanvasGeneration();
   const { getNode, getNodes, getEdges } = useReactFlow<CanvasNode, CanvasEdge>();
 
   const run = useCallback(
     async (mode: "replace" | "append") => {
       const split = useStoryboardSplit.getState();
-      if (
-        collaboration?.canGenerate === false ||
-        !canvasId ||
-        split.stateOf(id).phase === "running"
-      )
-        return;
+      if (!generation.canGenerate || !canvasId || split.stateOf(id).phase === "running") return;
       if (getNode(id)?.data.storyboardSplitRunning) return;
       const scripts = upstreamScripts(id, getNodes(), getEdges());
       if (!scripts.script) return;
       split.start(id, mode);
       try {
-        const revision = await collaboration?.confirmGeneration(id, "storyboard-split", {
+        const prepared = await generation.prepare(id, "storyboard-split", {
           script: scripts.script.trim(),
           mode,
         });
-        if (collaboration && !revision) {
+        if (!prepared) {
           split.fail(id, "画布修改尚未同步，请稍后重试");
           return;
         }
@@ -87,9 +84,8 @@ export function useStoryboardSplitAction(id: string) {
           node_id: id,
           script: scripts.script,
           model: split.model,
-          ...(collaboration && revision
-            ? { mode, collaboration: { epoch: collaboration.epoch, revision } }
-            : {}),
+          ...prepared,
+          ...(prepared.collaboration ? { mode } : {}),
         });
         // 推送比提交的响应先到时结果已经写回，不能再回头记一条永远等不到结果的任务
         if (!isSplitSettled(job.id)) rememberSplit(canvasId, id, { jobId: job.id, mode });
@@ -107,22 +103,22 @@ export function useStoryboardSplitAction(id: string) {
         toast.error(`拆分镜失败：${reason}`);
       }
     },
-    [canvasId, collaboration, getEdges, getNode, getNodes, id],
+    [canvasId, generation, getEdges, getNode, getNodes, id],
   );
 
   const trigger = useCallback(() => {
-    if (collaboration?.canGenerate === false) return;
+    if (!generation.canGenerate) return;
     const existing = getNode(id)?.data.storyboard?.shots.length ?? 0;
     if (existing > 0) useStoryboardSplit.getState().askOverwrite(id, existing);
     else void run("replace");
-  }, [collaboration, getNode, id, run]);
+  }, [generation.canGenerate, getNode, id, run]);
 
   const retry = useCallback(() => {
     const state = useStoryboardSplit.getState().stateOf(id);
     if (state.phase === "failed") void run(state.mode);
   }, [id, run]);
 
-  return { run, trigger, retry, collaboration };
+  return { run, trigger, retry, canGenerate: generation.canGenerate };
 }
 
 /** 节点上记着的任务只在 id 对得上时才算「这条任务」，免得旧任务的收尾带走新任务的记录 */
@@ -148,17 +144,13 @@ const storyboardNodeIds = (nodes: CanvasNode[]) =>
  */
 export function useStoryboardSplitSync() {
   const canvasId = useCurrentCanvasId();
-  const collaboration = useContext(CanvasGenerationContext);
+  const epoch = useOptionalCanvasSession()?.generation?.epoch;
   const { getNode, getNodes, updateNodeData } = useReactFlow<CanvasNode, CanvasEdge>();
   const history = useCanvasHistoryContext();
   const nodeIds = useStore((state) => storyboardNodeIds(state.nodes as CanvasNode[]));
 
   const apply = (job: StoryboardSplitJob) => {
-    if (
-      !canvasId ||
-      (job.collaboration_epoch ?? 0) !== (collaboration?.epoch ?? 0) ||
-      isSplitSettled(job.id)
-    )
+    if (!canvasId || (job.collaboration_epoch ?? 0) !== (epoch ?? 0) || isSplitSettled(job.id))
       return;
     const split = useStoryboardSplit.getState();
     const id = job.node_id;
@@ -188,7 +180,7 @@ export function useStoryboardSplitSync() {
       return;
     }
 
-    if (collaboration) {
+    if (epoch !== undefined) {
       split.dismiss(id);
       void useCreditsStore.getState().refresh();
       return;
@@ -270,14 +262,13 @@ export function useStoryboardSplitSync() {
 export function useStoryboardSplitUi(id: string) {
   const scripts = useUpstreamScripts(id);
   const state = useSplitStateOf(id);
-  const { trigger, run, retry, collaboration } = useStoryboardSplitAction(id);
+  const { trigger, run, retry, canGenerate } = useStoryboardSplitAction(id);
   const remoteBusy = useStore(
     (store) => store.nodeLookup.get(id)?.data.storyboardSplitRunning === true,
   );
   const busy = state.phase === "running" || remoteBusy;
-  const reason =
-    collaboration?.canGenerate === false
-      ? "没有协作生成权限"
-      : splitDisabledReason(scripts.hasScript, !scripts.script, busy ? "running" : state.phase);
+  const reason = !canGenerate
+    ? "没有协作生成权限"
+    : splitDisabledReason(scripts.hasScript, !scripts.script, busy ? "running" : state.phase);
   return { state, reason, busy, trigger, run, retry };
 }

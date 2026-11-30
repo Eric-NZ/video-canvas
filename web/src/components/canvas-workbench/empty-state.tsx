@@ -40,7 +40,10 @@ export function EmptyState({
   ];
 
   return (
-    <div className="pointer-events-none absolute inset-0 z-[5] grid place-content-center justify-items-center gap-5 px-4">
+    <section
+      aria-label="从一个节点开始"
+      className="pointer-events-none absolute inset-0 z-[5] grid content-center justify-items-center gap-5 pr-4 pl-18 sm:px-18"
+    >
       <motion.div
         initial={{ opacity: 0, y: 8 }}
         animate={{ opacity: 1, y: 0 }}
@@ -50,7 +53,7 @@ export function EmptyState({
         <h2 className="text-lg font-semibold text-balance">从一个节点开始</h2>
         <p className="text-muted-foreground text-sm">点下面的卡片，或者双击画布空白处</p>
       </motion.div>
-      <div className="canvas-overlay-interactive pointer-events-auto flex flex-wrap justify-center gap-3">
+      <div className="canvas-overlay-interactive pointer-events-auto grid w-full max-w-[39rem] grid-cols-2 gap-3 sm:grid-cols-4">
         {cards.map((card, index) => (
           <motion.button
             key={card.key}
@@ -61,7 +64,7 @@ export function EmptyState({
             whileHover={{ y: -2 }}
             whileTap={{ scale: 0.97 }}
             onClick={card.onClick}
-            className="bg-card ring-border hover:ring-foreground/25 focus-visible:ring-node-ring/60 grid w-36 gap-2.5 rounded-2xl p-4 text-left shadow-sm ring-1 transition-shadow outline-none focus-visible:ring-2"
+            className="bg-card ring-border hover:ring-foreground/25 focus-visible:ring-node-ring/60 grid gap-2.5 rounded-2xl p-4 text-left shadow-sm ring-1 transition-shadow outline-none focus-visible:ring-2"
           >
             <span className="text-muted-foreground">{card.icon}</span>
             <span className="text-sm font-semibold">{card.title}</span>
@@ -69,6 +72,6 @@ export function EmptyState({
           </motion.button>
         ))}
       </div>
-    </div>
+    </section>
   );
 }

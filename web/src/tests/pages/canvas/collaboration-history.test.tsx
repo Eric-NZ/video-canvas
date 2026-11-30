@@ -26,7 +26,10 @@ test("版本活动显示作者与变更类型，定位当前仍存在的节点",
     ],
   });
   const locate = mock(() => true);
-  const view = await dom.mount(<CanvasVersionHistory canvasId="c1" epoch={3} locate={locate} />);
+  const adapter = createCanvasCollaborationAdapters({ canvasId: "c1", getEpoch: () => 3 }).history;
+  const view = await dom.mount(
+    <CanvasVersionHistory canvasId="c1" epoch={3} locate={locate} adapter={adapter} />,
+  );
   try {
     expect(view.container.textContent).toContain("版本 12");
     expect(view.container.textContent).toContain("小林");
@@ -66,8 +69,15 @@ test("所有者可预览历史并确认另存，重试使用同一操作标识",
     .mockRejectedValueOnce(new Error("连接中断"))
     .mockResolvedValueOnce({ id: "copy1" });
   const openCopy = mock();
+  const adapter = createCanvasCollaborationAdapters({ canvasId: "c1", getEpoch: () => 3 }).history;
   const view = await dom.mount(
-    <CanvasVersionHistory canvasId="c1" epoch={3} locate={() => true} openCopy={openCopy} />,
+    <CanvasVersionHistory
+      canvasId="c1"
+      epoch={3}
+      locate={() => true}
+      openCopy={openCopy}
+      adapter={adapter}
+    />,
   );
   const button = (name: string) =>
     [...view.container.querySelectorAll("button")].find((item) => item.textContent === name);
@@ -94,3 +104,4 @@ test("所有者可预览历史并确认另存，重试使用同一操作标识",
     dom.restore();
   }
 });
+import { createCanvasCollaborationAdapters } from "@/hooks/use-canvas-collaboration-adapters";

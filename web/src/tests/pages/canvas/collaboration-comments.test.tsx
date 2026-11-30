@@ -22,7 +22,10 @@ test("节点评论可提及当前成员，提交失败后重试使用相同请�
   const post = spyOn(service, "post")
     .mockRejectedValueOnce(new ApiError("连接中断", "HTTP_503", 503))
     .mockResolvedValue(comment);
-  const view = await dom.mount(<CanvasCommentThread canvasId="c1" nodeId="n1" epoch={3} />);
+  const adapter = createCanvasCollaborationAdapters({ canvasId: "c1", getEpoch: () => 3 }).comments;
+  const view = await dom.mount(
+    <CanvasCommentThread canvasId="c1" nodeId="n1" epoch={3} adapter={adapter} />,
+  );
   try {
     await dom.type(view.container.querySelector("textarea"), "验收镜头");
     expect(view.container.querySelector("article")?.textContent).toContain("小何");
@@ -64,7 +67,10 @@ test("旧轮询不能覆盖刚确认的评论，撤权会中止在途提交", as
   const post = spyOn(service, "post")
     .mockResolvedValueOnce({ id: "ok", authorId: "abc1", body: "刚确认" })
     .mockReturnValueOnce(pending.promise);
-  const view = await dom.mount(<CanvasCommentThread canvasId="c1" nodeId="n1" epoch={3} />);
+  const adapter = createCanvasCollaborationAdapters({ canvasId: "c1", getEpoch: () => 3 }).comments;
+  const view = await dom.mount(
+    <CanvasCommentThread canvasId="c1" nodeId="n1" epoch={3} adapter={adapter} />,
+  );
   const foreground = () =>
     dom.act(async () => {
       dom.win.document.dispatchEvent(new dom.win.Event("visibilitychange"));
@@ -110,7 +116,10 @@ test.each([true, false])("评论轮询与旧页同时返回时保持连续顺序
       overlap ? page(["第四条", "第三条"], "第三条") : page(["第六条", "第五条"], "第五条"),
     )
     .mockResolvedValueOnce(page(["第四条", "第三条", "第二条", "第一条"]));
-  const view = await dom.mount(<CanvasCommentThread canvasId="c1" nodeId="n1" epoch={3} />);
+  const adapter = createCanvasCollaborationAdapters({ canvasId: "c1", getEpoch: () => 3 }).comments;
+  const view = await dom.mount(
+    <CanvasCommentThread canvasId="c1" nodeId="n1" epoch={3} adapter={adapter} />,
+  );
   const loadOlder = () =>
     dom.click(
       [...view.container.querySelectorAll("button")].find((button) =>
@@ -138,3 +147,4 @@ test.each([true, false])("评论轮询与旧页同时返回时保持连续顺序
     dom.restore();
   }
 });
+import { createCanvasCollaborationAdapters } from "@/hooks/use-canvas-collaboration-adapters";

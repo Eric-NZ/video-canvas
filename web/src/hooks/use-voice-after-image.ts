@@ -1,10 +1,11 @@
-import { useContext, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useReactFlow } from "@xyflow/react";
 import { toast } from "sonner";
 
 import type { CanvasNode, CanvasNodeData } from "@/types";
 import { useTask } from "@/store/tasks";
-import { CanvasGenerationContext, useCurrentCanvasId } from "@/utils/canvas/canvas-id";
+import { useCurrentCanvasId } from "@/utils/canvas/canvas-id";
+import { useCanvasGeneration } from "./canvas-generation-adapter";
 import { voiceAfterImageStep } from "@/utils/characters/voice-task";
 import { getCurrentUserId } from "@/utils/storage/user-id";
 import { reconcileTaskIds } from "@/utils/ws/task-events";
@@ -57,12 +58,12 @@ export function useCollaborativeVoiceAfterImage(
   data: CanvasNodeData,
   voiceGen: VoiceGeneration,
 ) {
-  const collaboration = useContext(CanvasGenerationContext);
+  const { epoch, canGenerate } = useCanvasGeneration();
   const canvas = useCurrentCanvasId();
   const user = getCurrentUserId();
   const key =
-    collaboration && canvas && user
-      ? `canvas-voice:${user}:${canvas}:${collaboration.epoch}:${id}`
+    epoch !== undefined && canvas && user
+      ? `canvas-voice:${user}:${canvas}:${epoch}:${id}`
       : undefined;
   const [local, setLocal] = useState<string>();
   const taskId = key ? (local ?? readContinuation(key)) : undefined;
@@ -76,7 +77,7 @@ export function useCollaborativeVoiceAfterImage(
   }, [taskId]);
 
   useEffect(() => {
-    if (!key || !taskId || handled.current === taskId || !collaboration?.canGenerate) return;
+    if (!key || !taskId || handled.current === taskId || !canGenerate) return;
     const ready = data.characterImageTaskId === taskId && data.status === "done" && data.assetId;
     const failed = task && isTerminalStatus(task.status) && task.status !== "succeeded";
     if (!ready && !failed) return;
@@ -92,7 +93,7 @@ export function useCollaborativeVoiceAfterImage(
       setLocal(undefined);
     }
   }, [
-    collaboration?.canGenerate,
+    canGenerate,
     data.assetId,
     data.characterImageTaskId,
     data.status,

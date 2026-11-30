@@ -1,5 +1,3 @@
-import type { CanvasVersion } from "@/utils/canvas/collaboration-version";
-
 import { useEffect, useState } from "react";
 import {
   ArrowRightLeft,
@@ -12,12 +10,8 @@ import {
   Zap,
 } from "lucide-react";
 import { toast } from "sonner";
-import {
-  setCanvasGenerationPermission,
-  setCanvasLibraryPermission,
-  setCollaborationMember,
-} from "@/api/canvas/collaboration";
-import { canvasSharing, dramaSharing, type SharingMode, type Viewer } from "@/api/drama/share";
+import { dramaSharing, type SharingMode, type Viewer } from "@/api/drama/share";
+import type { CanvasSharingAdapter } from "@/components/canvas-workbench/canvas-session";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -82,8 +76,7 @@ const collaborationModes = [
 export function DramaShareDialog({
   id,
   title,
-  revision,
-  collaborationRevision,
+  canvasAdapter,
   transferred,
   open,
   onClose,
@@ -91,18 +84,19 @@ export function DramaShareDialog({
 }: {
   id: string;
   title: string;
-  revision?: CanvasVersion;
-  collaborationRevision?: () => Promise<CanvasVersion>;
+  canvasAdapter?: CanvasSharingAdapter;
   transferred: () => void;
 } & DialogControl) {
-  const canvas = revision !== undefined || collaborationRevision !== undefined;
-  const collaborative = collaborationRevision !== undefined;
-  const api = canvas ? canvasSharing : dramaSharing;
-  const options = collaborationRevision ? collaborationModes : modes;
+  const canvas = !!canvasAdapter;
+  const collaborative = canvasAdapter?.collaborative ?? false;
+  const memberAdapter = canvasAdapter?.members;
+  const api = memberAdapter ?? dramaSharing;
+  const options = collaborative ? collaborationModes : modes;
   const [mode, setMode] = useState<SharingMode | "editor">("view");
   const [email, setEmail] = useState("");
-  const [confirm, setConfirm] = useState(false);
-  const [confirmedRevision, setConfirmedRevision] = useState<CanvasVersion>();
+  const [transfer, setTransfer] =
+    useState<Awaited<ReturnType<CanvasSharingAdapter["prepareTransfer"]>>>();
+  const confirm = !!transfer;
   const [busy, setBusy] = useState(false);
   const [members, setMembers] = useState<Viewer[] | null>(null);
   const [failed, setFailed] = useState(false);
@@ -128,22 +122,23 @@ export function DramaShareDialog({
     setBusy(true);
     try {
       const address = email.trim();
-      if (mode === "transfer" && !confirm) {
-        setConfirmedRevision(collaborationRevision ? await collaborationRevision() : revision);
-        setConfirm(true);
-        return;
-      }
       const invite = mode === "view" || mode === "editor";
-      if (mode === "editor" || (collaborationRevision && mode === "view")) {
-        await setCollaborationMember(id, address, mode === "editor" ? "editor" : "viewer");
+      if (mode === "transfer") {
+        if (!transfer) {
+          setTransfer(
+            canvasAdapter
+              ? await canvasAdapter.prepareTransfer(address)
+              : { confirm: () => dramaSharing.submit(id, "transfer", address) },
+          );
+          return;
+        }
+        await transfer.confirm();
+      } else if (canvasAdapter) {
+        await canvasAdapter.submit(mode, address);
+      } else if (mode !== "editor") {
+        await dramaSharing.submit(id, mode, address);
       } else {
-        const version =
-          mode === "transfer"
-            ? confirmedRevision
-            : mode === "copy" && collaborationRevision
-              ? await collaborationRevision()
-              : revision;
-        await api.submit(id, mode, address, version);
+        return;
       }
       toast.success(
         mode === "editor"
@@ -161,16 +156,17 @@ export function DramaShareDialog({
       onClose();
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "共享失败，请重试");
-      setConfirm(false);
+      setTransfer(undefined);
     } finally {
       setBusy(false);
     }
   };
   const changeMemberRole = async (item: Viewer) => {
+    if (!memberAdapter) return;
     const role = item.role === "editor" ? "viewer" : "editor";
     setBusy(true);
     try {
-      await setCollaborationMember(id, item.email, role);
+      await memberAdapter.setRole(id, item.email, role);
       setMembers(
         (items) =>
           items?.map((member) =>
@@ -185,10 +181,11 @@ export function DramaShareDialog({
     }
   };
   const changeGeneration = async (item: Viewer) => {
+    if (!memberAdapter) return;
     const canGenerate = !item.canGenerate;
     setBusy(true);
     try {
-      await setCanvasGenerationPermission(id, item.id, canGenerate);
+      await memberAdapter.setGeneration(id, item.id, canGenerate);
       setMembers(
         (items) =>
           items?.map((member) => (member.id === item.id ? { ...member, canGenerate } : member)) ??
@@ -200,10 +197,11 @@ export function DramaShareDialog({
     }
   };
   const changeLibraryPermission = async (item: Viewer) => {
+    if (!memberAdapter) return;
     const canCopyToLibrary = !item.canCopyToLibrary;
     setBusy(true);
     try {
-      await setCanvasLibraryPermission(id, item.id, canCopyToLibrary);
+      await memberAdapter.setLibrary(id, item.id, canCopyToLibrary);
       setMembers(
         (items) =>
           items?.map((member) =>
@@ -224,7 +222,7 @@ export function DramaShareDialog({
     try {
       await api.remove(id, member);
       setMembers((items) => items?.filter((item) => item.id !== member) ?? null);
-      toast.success(collaborationRevision ? "已收回访问权限" : "已收回查看权限");
+      toast.success(collaborative ? "已收回访问权限" : "已收回查看权限");
     } finally {
       setBusy(false);
     }
@@ -250,7 +248,7 @@ export function DramaShareDialog({
           </DialogTitle>
           <DialogDescription>
             {confirm
-              ? `将《${title}》转移给 ${email.trim()}。你的账号将移除${canvas ? "原画布" : "该剧"}，${members ? `现有 ${members.length} 位${collaborationRevision ? "成员" : "查看者"}` : collaborationRevision ? "已有成员" : "已有查看者"}的权限将被收回。`
+              ? `将《${title}》转移给 ${email.trim()}。你的账号将移除${canvas ? "原画布" : "该剧"}，${members ? `现有 ${members.length} 位${collaborative ? "成员" : "查看者"}` : collaborative ? "已有成员" : "已有查看者"}的权限将被收回。`
               : canvas
                 ? "用接收方的注册邮箱共享这张画布。"
                 : "用接收方的注册邮箱共享这部短剧。"}
@@ -271,9 +269,9 @@ export function DramaShareDialog({
                   <div className="min-w-0">
                     <p className="text-muted-foreground text-xs">接收方</p>
                     <p className="truncate text-base font-medium">{email.trim()}</p>
-                    {collaborationRevision && (
+                    {transfer?.revision !== undefined && (
                       <p className="text-muted-foreground text-xs">
-                        已同步版本 {confirmedRevision}
+                        已同步版本 {transfer.revision}
                       </p>
                     )}
                   </div>
@@ -332,11 +330,7 @@ export function DramaShareDialog({
             </div>
             <section className="border-chrome-border flex min-w-0 flex-col border-t px-5 py-5 sm:border-t-0 sm:border-l">
               <h3 className="mb-2 flex items-center gap-2 text-sm font-medium">
-                {collaborationRevision
-                  ? "协作成员"
-                  : canvas
-                    ? "可查看原画布的人"
-                    : "可查看此剧的人"}
+                {collaborative ? "协作成员" : canvas ? "可查看原画布的人" : "可查看此剧的人"}
                 {members && (
                   <span className="bg-chrome-hover text-muted-foreground rounded-full px-2 py-0.5 text-xs tabular-nums">
                     {members.length}
@@ -359,7 +353,7 @@ export function DramaShareDialog({
                 <p className="text-muted-foreground text-sm">加载中…</p>
               ) : members.length === 0 ? (
                 <p className="text-muted-foreground text-sm">
-                  {collaborationRevision ? "暂无成员" : "暂无查看成员"}
+                  {collaborative ? "暂无成员" : "暂无查看成员"}
                 </p>
               ) : (
                 members.map((item) => {
@@ -465,7 +459,7 @@ export function DramaShareDialog({
               variant="ghost"
               className="h-10 rounded-full px-5"
               disabled={busy}
-              onClick={() => (confirm ? setConfirm(false) : onClose())}
+              onClick={() => (confirm ? setTransfer(undefined) : onClose())}
             >
               {confirm ? "返回核对" : "取消"}
             </Button>

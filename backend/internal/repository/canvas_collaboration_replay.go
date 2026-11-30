@@ -97,25 +97,21 @@ func (r *CanvasCollaborationRepository) Snapshot(ctx context.Context, actorID, c
 func (r *CanvasCollaborationRepository) Replay(ctx context.Context, actorID, canvasID, epoch, after uint64, limit int) (*CanvasCollaborationReplay, error) {
 	result := &CanvasCollaborationReplay{Cursor: after, Events: make([]CanvasCollaborationCommit, 0)}
 	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		var project model.CanvasProject
-		if err := tx.Select("id", "user_id", "title", "revision", "collaboration_epoch", "collaboration_active").
-			Where("id = ? AND drama_id IS NULL", canvasID).Take(&project).Error; err != nil {
-			return translate(err)
-		}
-		role, canGenerate, canCopy, err := collaborationReadGrant(tx, &project, actorID)
+		project, role, err := collaborationReplayGrant(tx, canvasID, actorID)
 		if err != nil {
 			return err
 		}
 		if !project.CollaborationActive || project.CollaborationEpoch != epoch {
 			return ErrCanvasCollaborationSession
 		}
-		if err := checkCanvasAutomation(tx, &project, actorID, role, false); err != nil {
+		if err := checkCanvasAutomation(tx, project, actorID, role, false); err != nil {
 			return err
 		}
 		result.Epoch, result.Revision, result.Role = project.CollaborationEpoch, project.Revision, role
 		result.Title = project.Title
 		_, scoped := model.CanvasAutomationFromContext(ctx)
-		result.CanGenerate, result.CanCopyToLibrary = !scoped && canGenerate, !scoped && canCopy
+		result.CanGenerate = !scoped && project.CollaborationCanGenerate
+		result.CanCopyToLibrary = !scoped && project.CollaborationCanCopyToLibrary
 		if after == project.Revision {
 			return nil
 		}
@@ -129,6 +125,32 @@ func (r *CanvasCollaborationRepository) Replay(ctx context.Context, actorID, can
 		return nil, err
 	}
 	return result, nil
+}
+
+func collaborationReplayGrant(tx *gorm.DB, canvasID, actorID uint64) (*model.CanvasProject, string, error) {
+	var state struct {
+		model.CanvasProject
+		Role             string
+		CanGenerate      bool
+		CanCopyToLibrary bool
+	}
+	err := tx.Model(&model.CanvasProject{}).
+		Select(`canvas_projects.id, canvas_projects.user_id, canvas_projects.title, canvas_projects.revision,
+			canvas_projects.collaboration_epoch, canvas_projects.collaboration_active,
+			grant_row.role, grant_row.can_generate, grant_row.can_copy_to_library`).
+		Joins("LEFT JOIN canvas_viewers AS grant_row ON grant_row.canvas_id = canvas_projects.id AND grant_row.user_id = ?", actorID).
+		Where("canvas_projects.id = ? AND canvas_projects.drama_id IS NULL", canvasID).
+		Where("canvas_projects.user_id = ? OR grant_row.user_id IS NOT NULL", actorID).
+		Take(&state).Error
+	if err != nil {
+		return nil, "", translate(err)
+	}
+	if state.UserID == actorID {
+		state.Role = model.CanvasRoleOwner
+	}
+	state.CollaborationCanGenerate = state.Role == model.CanvasRoleOwner || (state.Role == model.CanvasRoleEditor && state.CanGenerate)
+	state.CollaborationCanCopyToLibrary = state.Role == model.CanvasRoleOwner || (state.Role == model.CanvasRoleEditor && state.CanCopyToLibrary)
+	return &state.CanvasProject, state.Role, nil
 }
 
 func collaborationReadGrant(tx *gorm.DB, project *model.CanvasProject, actor uint64) (string, bool, bool, error) {

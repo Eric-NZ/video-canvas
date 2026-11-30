@@ -3,7 +3,8 @@ import type { CanvasVersion } from "@/utils/canvas/collaboration-version";
 import { useEffect, useRef, useState } from "react";
 import { AtSign } from "lucide-react";
 
-import { getCanvasMentions, type CanvasMention } from "@/api/canvas/collaboration";
+import type { CanvasMention } from "@/api/canvas/collaboration";
+import type { CanvasMentionsAdapter } from "@/components/canvas-workbench/canvas-session";
 import { ChromeButton } from "@/components/canvas/chrome/chrome";
 import { ApiError } from "@/utils/requests/request";
 import { getCurrentUserId } from "@/utils/storage/user-id";
@@ -21,10 +22,12 @@ export function CanvasMentionNotice({
   canvasId,
   epoch,
   open,
+  adapter,
 }: {
   canvasId: string;
   epoch: CanvasVersion;
   open: (id: string) => void;
+  adapter: CanvasMentionsAdapter;
 }) {
   const [key] = useState(() =>
     JSON.stringify(["canvas-mention", getCurrentUserId(), canvasId, epoch]),
@@ -40,7 +43,8 @@ export function CanvasMentionNotice({
       if (loading || controller.signal.aborted || document.visibilityState !== "visible") return;
       const after = cursor.current;
       loading = true;
-      void getCanvasMentions(canvasId, epoch, after, controller.signal)
+      void adapter
+        .list(after, controller.signal)
         .then(({ items: next }) => {
           if (!controller.signal.aborted && cursor.current === after) setItems(next);
         })
@@ -62,7 +66,7 @@ export function CanvasMentionNotice({
       document.removeEventListener("visibilitychange", load);
       window.removeEventListener("focus", load);
     };
-  }, [canvasId, epoch, key]);
+  }, [adapter, canvasId, epoch, key]);
 
   const first = items[0];
   if (!first) return null;

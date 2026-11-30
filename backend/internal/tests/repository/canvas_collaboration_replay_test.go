@@ -34,7 +34,7 @@ func TestCanvasCollaborationReadAccessUsesOneGrantQuery(t *testing.T) {
 	}
 	queries := 0
 	if err := db.Callback().Query().Before("gorm:query").Register("test:count_canvas_grant_reads", func(tx *gorm.DB) {
-		if tx.Statement.Table == "canvas_viewers" {
+		if tx.Statement.Table == "canvas_projects" || tx.Statement.Table == "canvas_viewers" {
 			queries++
 		}
 	}); err != nil {
@@ -45,15 +45,15 @@ func TestCanvasCollaborationReadAccessUsesOneGrantQuery(t *testing.T) {
 		t.Fatalf("当前编辑授权应完整返回: %+v, %v", page, err)
 	}
 	if queries != 1 {
-		t.Errorf("回放成员授权应只查一次，实际 %d 次", queries)
+		t.Errorf("回放应一次读取画布版本和成员授权，实际 %d 次", queries)
 	}
 	queries = 0
 	snapshot, role, err := repo.Snapshot(ctx, editor, project.ID)
 	if err != nil || role != model.CanvasRoleEditor || !snapshot.CollaborationCanGenerate || !snapshot.CollaborationCanCopyToLibrary {
 		t.Fatalf("快照应返回相同授权: %+v, %s, %v", snapshot, role, err)
 	}
-	if queries != 1 {
-		t.Errorf("快照成员授权应只查一次，实际 %d 次", queries)
+	if queries != 2 {
+		t.Errorf("快照应分别读取画布和成员授权，实际 %d 次", queries)
 	}
 }
 

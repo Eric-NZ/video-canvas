@@ -1,5 +1,3 @@
-import { useNavigate } from "react-router";
-
 import {
   Dialog,
   DialogContent,
@@ -7,11 +5,12 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/admin-ui/dialog";
-import { useCanvasEditor } from "@/components/canvas-editor/editor-api";
 import { DialogSession } from "@/components/dialog-session";
 import { Button } from "@/components/ui/button";
-import type { useCanvasCollaboration } from "@/hooks/use-canvas-collaboration";
-import type { CanvasVersion } from "@/utils/canvas/collaboration-version";
+import {
+  hasCanvasCapability,
+  type CanvasSession,
+} from "@/components/canvas-workbench/canvas-session";
 
 import { CanvasModeDialog } from "./chrome/canvas-mode-dialog";
 import { CanvasCommentThread } from "./collaboration-comments";
@@ -19,31 +18,17 @@ import { CanvasVersionHistory } from "./collaboration-history";
 
 /** 协作会话注册到工作台的弹窗内容。 */
 export function CollaborationDialogs({
-  role,
-  epoch,
-  discardAccess,
+  session,
   modeOpen,
   setModeOpen,
   historyOpen,
   setHistoryOpen,
   commentNode,
   setCommentNode,
-  undoResult,
-  dismissUndo,
   conflictsOpen,
   setConflictsOpen,
-  conflicts,
-  resolve,
-}: Pick<
-  ReturnType<typeof useCanvasCollaboration>,
-  "undoResult" | "dismissUndo" | "conflicts" | "resolve"
-> & {
-  /** 负责协作管理时需具备所有者角色。 */
-  role: "owner" | "editor";
-  /** 当前会话代数。 */
-  epoch: CanvasVersion;
-  /** 切换到个人画布后释放协作权限和本地草稿。 */
-  discardAccess: () => void;
+}: {
+  session: CanvasSession;
   /** 关闭协作弹窗。 */
   modeOpen: boolean;
   /** 更新关闭协作弹窗状态。 */
@@ -61,21 +46,23 @@ export function CollaborationDialogs({
   /** 更新冲突面板状态。 */
   setConflictsOpen: (open: boolean) => void;
 }) {
-  const editor = useCanvasEditor();
-  const navigate = useNavigate();
+  const { comments, history, mode, conflicts } = session;
+  const surface = session.collaboration;
+  const undoResult = conflicts?.undoResult ?? null;
+  if (!surface) return null;
   return (
     <>
-      <CanvasModeDialog
-        canvasId={editor.canvasId}
-        active={false}
-        open={role === "owner" && modeOpen}
-        onOpenChange={setModeOpen}
-        beforeConfirm={editor.saveNow}
-        onChanged={() => {
-          discardAccess();
-          navigate(`/canvas/${editor.canvasId}`, { replace: true });
-        }}
-      />
+      {mode && hasCanvasCapability(session, "retire-collaboration") && (
+        <CanvasModeDialog
+          canvasId={surface.canvasId}
+          active={false}
+          open={modeOpen}
+          onOpenChange={setModeOpen}
+          beforeConfirm={session.commands.saveNow}
+          onChanged={surface.finishRetirement}
+          adapter={mode}
+        />
+      )}
       <Dialog open={historyOpen} onOpenChange={setHistoryOpen}>
         <DialogContent
           surface="glass"
@@ -84,20 +71,23 @@ export function CollaborationDialogs({
           <DialogHeader className="border-chrome-border shrink-0 border-b px-6 py-5 pr-14">
             <DialogTitle className="text-lg font-semibold tracking-tight">版本活动</DialogTitle>
           </DialogHeader>
-          <DialogSession open={historyOpen}>
-            <CanvasVersionHistory
-              canvasId={editor.canvasId}
-              epoch={epoch}
-              openCopy={
-                role === "owner" ? (id) => navigate(`/canvas/${encodeURIComponent(id)}`) : undefined
-              }
-              locate={(id) => {
-                const located = editor.locateNode(id);
-                if (located) setHistoryOpen(false);
-                return located;
-              }}
-            />
-          </DialogSession>
+          {history && (
+            <DialogSession open={historyOpen}>
+              <CanvasVersionHistory
+                canvasId={surface.canvasId}
+                epoch={surface.epoch}
+                adapter={history}
+                openCopy={
+                  hasCanvasCapability(session, "preview-history") ? surface.openCopy : undefined
+                }
+                locate={(id) => {
+                  const located = surface.locateNode(id);
+                  if (located) setHistoryOpen(false);
+                  return located;
+                }}
+              />
+            </DialogSession>
+          )}
         </DialogContent>
       </Dialog>
       <Dialog
@@ -111,12 +101,13 @@ export function CollaborationDialogs({
             <DialogTitle>节点评论</DialogTitle>
             <DialogDescription>向协作成员交接这个节点。</DialogDescription>
           </DialogHeader>
-          {commentNode && (
+          {commentNode && comments && (
             <CanvasCommentThread
               key={commentNode}
-              canvasId={editor.canvasId}
+              canvasId={surface.canvasId}
               nodeId={commentNode}
-              epoch={epoch}
+              epoch={surface.epoch}
+              adapter={comments}
             />
           )}
         </DialogContent>
@@ -124,7 +115,7 @@ export function CollaborationDialogs({
       <Dialog
         open={undoResult !== null}
         onOpenChange={(open) => {
-          if (!open) dismissUndo();
+          if (!open) conflicts?.dismissUndo();
         }}
       >
         <DialogContent surface="glass">
@@ -170,7 +161,7 @@ export function CollaborationDialogs({
             </DialogDescription>
           </DialogHeader>
           <div className="max-h-[55vh] space-y-3 overflow-auto">
-            {conflicts
+            {conflicts?.drafts
               .filter((edit) => edit.expired || edit.rejected || edit.conflict?.length)
               .map(({ batch, conflict, expired, rejected, origins }) => (
                 <section
@@ -191,20 +182,19 @@ export function CollaborationDialogs({
                     return (
                       <div key={`${item.id}:${item.field}`} className="grid gap-1 break-all">
                         <strong>{item.field || "节点或连线"}</strong>
-                        {item.kind !== "edge" &&
-                          editor.nodes.some((node) => node.id === item.id) && (
-                            <Button
-                              variant="ghost"
-                              size="sm"
-                              className="w-fit"
-                              onClick={() => {
-                                setConflictsOpen(false);
-                                editor.locateNode(item.id);
-                              }}
-                            >
-                              定位节点
-                            </Button>
-                          )}
+                        {item.kind !== "edge" && surface.hasNode(item.id) && (
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            className="w-fit"
+                            onClick={() => {
+                              setConflictsOpen(false);
+                              surface.locateNode(item.id);
+                            }}
+                          >
+                            定位节点
+                          </Button>
+                        )}
                         {item.field && (
                           <span>共同起点　{formatDraft(origins?.[item.id]?.[item.field])}</span>
                         )}
@@ -214,10 +204,12 @@ export function CollaborationDialogs({
                     );
                   })}
                   <div className="flex flex-wrap gap-2">
-                    <Button variant="outline" onClick={() => resolve(batch.opId, false)}>
+                    <Button variant="outline" onClick={() => conflicts.resolve(batch.opId, false)}>
                       保留最新内容
                     </Button>
-                    <Button onClick={() => resolve(batch.opId, true)}>应用我的草稿</Button>
+                    <Button onClick={() => conflicts.resolve(batch.opId, true)}>
+                      应用我的草稿
+                    </Button>
                   </div>
                 </section>
               ))}

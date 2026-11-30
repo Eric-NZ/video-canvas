@@ -59,6 +59,18 @@ describe("buildWsUrl", () => {
 });
 
 describe("parseServerMessage", () => {
+  test("协作任务变更保留代数精度，并拒绝无效代数和缺失画布", () => {
+    const frame =
+      '{"type":"canvas.tasks_changed","channel":"canvas-collaboration:fixture","data":{"canvasId":"fixture","epoch":9007199254740993}}';
+    expect(parseServerMessage(frame)).toEqual({
+      type: "canvas.tasks_changed",
+      channel: "canvas-collaboration:fixture",
+      data: { canvasId: "fixture", epoch: "9007199254740993" },
+    });
+    expect(parseServerMessage(frame.replace("9007199254740993", "0"))).toBeNull();
+    expect(parseServerMessage(frame.replace('"canvasId":"fixture",', ""))).toBeNull();
+  });
+
   test("保留相邻的大整数协作代数及运行版本", () => {
     const frame =
       '{"type":"canvas.generation_progress","channel":"canvas-collaboration:fixture","data":{"canvasId":"fixture","epoch":9007199254740992,"progress":{"nodeId":"shot","runRevision":9007199254740993,"percent":47}}}';

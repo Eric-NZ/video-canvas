@@ -3,7 +3,11 @@ import type { CanvasVersion } from "@/utils/canvas/collaboration-version";
 import service from "@/utils/requests/service";
 import type { CollaborationChange } from "@/utils/canvas/collaboration-graph";
 import { mapCanvasProject } from ".";
-import type { BackendCanvasProjectDto, CanvasModePreviewDto } from "./type";
+import type {
+  BackendCanvasProjectDto,
+  CanvasArchivePreviewDto,
+  CanvasModePreviewDto,
+} from "./type";
 
 /** 当前用户在协作画布上的角色。 */
 export type CollaborationRole = "owner" | "editor" | "viewer";
@@ -73,7 +77,7 @@ type CanvasTaskSummary = {
 export async function listCanvasTaskSummaries(
   id: string,
   epoch: CanvasVersion,
-  signal: AbortSignal,
+  signal?: AbortSignal,
 ) {
   const page = await service.get<{ items: CanvasTaskSummary[] | null }>(
     `${path(id)}/tasks`,
@@ -86,26 +90,71 @@ export async function listCanvasTaskSummaries(
 /**
  * 提交所有者的改名操作。
  * @param id 画布 ID
+ * @param epoch 当前协作代数
  * @param revision 已确认的版本
  * @param title 新名称
  * @returns 服务端确认的版本和名称
  */
-export function renameCollaborativeCanvas(id: string, revision: CanvasVersion, title: string) {
+export function renameCollaborativeCanvas(
+  id: string,
+  epoch: CanvasVersion,
+  revision: CanvasVersion,
+  title: string,
+  signal?: AbortSignal,
+) {
   return service.post<{ revision: CanvasVersion; title: string }>(
     `/canvas/${encodeURIComponent(id)}/management`,
-    { revision, title },
+    { epoch, revision, title },
+    { silent: true, signal },
+  );
+}
+
+export function getCanvasArchivePreview(id: string, signal?: AbortSignal) {
+  return service.get<CanvasArchivePreviewDto>(
+    `/canvas/${encodeURIComponent(id)}/management`,
+    undefined,
+    { silent: true, signal },
+  );
+}
+
+export function getCanvasArchiveReceipt(id: string, preview: string) {
+  return service.get<{ archived: boolean }>(
+    `/canvas/${encodeURIComponent(id)}/management`,
+    { archive_receipt: preview },
+    { silent: true },
+  );
+}
+
+export function checkSharedCanvasAccess(id: string) {
+  return service.get(
+    `/canvas/${encodeURIComponent(id)}/reader`,
+    { access_only: true },
+    { silent: true },
+  );
+}
+
+export function archiveCanvas(id: string, impact: CanvasArchivePreviewDto, epoch?: CanvasVersion) {
+  return service.post<{ archived: boolean }>(
+    `/canvas/${encodeURIComponent(id)}/management`,
+    {
+      archive: true,
+      revision: impact.revision,
+      preview: impact.preview,
+      ...(epoch !== undefined && { epoch }),
+    },
+    { silent: true },
   );
 }
 
 /** 打开授权快照并更新媒体访问票据。 */
-export async function getCollaboration(id: string) {
+export async function getCollaboration(id: string, signal?: AbortSignal) {
   const result = await service.get<{
     epoch: CanvasVersion;
     role: CollaborationRole;
     canGenerate?: boolean;
     canCopyToLibrary?: boolean;
     canvas: BackendCanvasProjectDto;
-  }>(path(id), undefined, { silent: true });
+  }>(path(id), undefined, { silent: true, ...(signal ? { signal } : {}) });
   return { ...result, canvas: mapCanvasProject(result.canvas) };
 }
 
@@ -169,16 +218,22 @@ export function copyCanvasAssetToLibrary(
 }
 
 /** 提交固定正文及操作 ID。 */
-export function commitCollaboration(id: string, batch: CollaborationBatch) {
-  return service.post<CollaborationResult>(`${path(id)}/ops`, batch, { silent: true });
+export function commitCollaboration(id: string, batch: CollaborationBatch, signal?: AbortSignal) {
+  return service.post<CollaborationResult>(`${path(id)}/ops`, batch, { silent: true, signal });
 }
 
 /** 条件式撤销本人最近一次已确认编辑。 */
-export function undoCollaboration(id: string, epoch: CanvasVersion, opId: string, redo = false) {
+export function undoCollaboration(
+  id: string,
+  epoch: CanvasVersion,
+  opId: string,
+  redo = false,
+  signal?: AbortSignal,
+) {
   return service.post<CollaborationResult>(
     `${path(id)}/undo`,
     { epoch, opId, ...(redo ? { redo } : {}) },
-    { silent: true },
+    { silent: true, signal },
   );
 }
 

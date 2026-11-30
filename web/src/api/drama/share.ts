@@ -125,8 +125,8 @@ function storeDeliveryKey(key: string, value: string | null) {
 function sharing(resource: "dramas" | "canvas") {
   return {
     members: (id: string) => service.get<Viewer[]>(`/${resource}/${id}/shares`),
-    remove: (id: string, member: string) =>
-      service.delete<void>(`/${resource}/${id}/shares/${member}`),
+    remove: (id: string, member: string, silent = false) =>
+      service.delete<void>(`/${resource}/${id}/shares/${member}`, silent ? { silent } : undefined),
     submit: async (id: string, mode: SharingMode, email: string, revision?: CanvasVersion) => {
       if (mode === "view") {
         await service.post<void>(`/${resource}/${id}/shares`, { mode, email }, { silent: true });

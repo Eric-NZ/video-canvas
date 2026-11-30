@@ -1,4 +1,4 @@
-import type { CanvasVersion } from "@/utils/canvas/collaboration-version";
+import type { CanvasAgentAdapter } from "@/components/canvas-workbench/canvas-session";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
@@ -68,7 +68,7 @@ export function useAgentController({
   getViewport,
   mode = DEFAULT_MODE,
   pageContext,
-  collaboration,
+  prepareSend,
   enabled = true,
 }: {
   canvasId: string;
@@ -79,7 +79,7 @@ export function useAgentController({
   mode?: AgentMode;
   /** 后台助手（mode 为 admin）：发起运行时带上的页面上下文，没有为 undefined；其他入口忽略 */
   pageContext?: AdminPageContext;
-  collaboration?: { epoch: CanvasVersion; flush: () => Promise<boolean> };
+  prepareSend?: CanvasAgentAdapter["prepare"];
   enabled?: boolean;
 }) {
   const admin = mode === "admin" && canvasId === ADMIN_SESSION_SCOPE;
@@ -232,7 +232,8 @@ export function useAgentController({
       sendingRef.current = true;
       setSending(true);
       try {
-        if (collaboration && !(await collaboration.flush())) return false;
+        const prepared = prepareSend ? await prepareSend() : {};
+        if (!prepared) return false;
         if (activeRun) {
           if (
             pending?.kind === "ask" &&
@@ -251,7 +252,7 @@ export function useAgentController({
           agent_model_key: modelKey || undefined,
           ...(attachments?.length && { attachments }),
           ...(admin && pageContext && { page_context: pageContext }),
-          ...(collaboration && { collaboration_epoch: collaboration.epoch }),
+          ...prepared,
         });
         if (admin && pageContext) setSentContexts((prev) => ({ ...prev, [run.id]: pageContext }));
         useAgentStore.getState().ingestRun(run);
@@ -267,7 +268,7 @@ export function useAgentController({
     [
       activeRun,
       admin,
-      collaboration,
+      prepareSend,
       decide,
       enabled,
       ensureSession,

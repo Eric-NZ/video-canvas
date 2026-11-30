@@ -1,8 +1,22 @@
-import type { ReactNode } from "react";
+import { useState, type ReactNode, type ComponentProps } from "react";
+import { SettingsDialog } from "@/components/setting";
+import { TransferProgressDialog } from "@/components/canvas/transfer-progress-dialog";
 
 import { ShortcutsDialog } from "./shortcuts-dialog";
-import { CanvasTaskHistory } from "./task-history";
-import type { ComponentProps } from "react";
+import { CanvasArchiveDialog } from "./canvas-archive-dialog";
+import { CanvasTaskHistory, type CanvasTasksAdapter } from "./task-history";
+
+export type CanvasTaskHistoryState = ComponentProps<typeof CanvasTaskHistory>;
+export type CanvasSettingsState = ComponentProps<typeof SettingsDialog>;
+export type CanvasExportProgress = Omit<ComponentProps<typeof TransferProgressDialog>, "kind">;
+
+export function useCanvasTaskHistory(adapter: CanvasTasksAdapter) {
+  const [open, onOpenChange] = useState(false);
+  return {
+    taskHistory: { open, onOpenChange, adapter },
+    openTaskHistory: () => onOpenChange(true),
+  };
+}
 
 /** 工作台快捷键面板的受控状态。 */
 export type CanvasShortcutDialogState = {
@@ -19,16 +33,25 @@ export type CanvasShortcutDialogState = {
 export function CanvasDialogHost({
   shortcuts,
   taskHistory,
+  settings,
+  exportProgress,
+  archive,
   children,
 }: {
   shortcuts?: CanvasShortcutDialogState;
   taskHistory?: ComponentProps<typeof CanvasTaskHistory>;
+  settings?: CanvasSettingsState;
+  exportProgress?: CanvasExportProgress;
+  archive?: ComponentProps<typeof CanvasArchiveDialog>;
   children?: ReactNode;
 }) {
   return (
     <>
       {shortcuts && <ShortcutsDialog {...shortcuts} />}
       {taskHistory && <CanvasTaskHistory {...taskHistory} />}
+      {settings && <SettingsDialog {...settings} />}
+      {exportProgress && <TransferProgressDialog kind="export" {...exportProgress} />}
+      {archive && <CanvasArchiveDialog {...archive} />}
       {children}
     </>
   );

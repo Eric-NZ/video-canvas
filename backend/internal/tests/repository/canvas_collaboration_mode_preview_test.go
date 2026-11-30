@@ -19,7 +19,7 @@ func TestCanvasCollaborationModePreviewBindsImpact(t *testing.T) {
 		t.Fatalf("编辑者不能预览切换协作模式: %v", err)
 	}
 	before, err := repo.ModePreview(ctx, owner, project.ID, false)
-	if err != nil || before.Editors != 1 || before.Viewers != 0 || before.Revision != project.Revision {
+	if err != nil || before.Editors != 1 || before.Viewers != 0 || before.Revision != project.Revision || !before.CurrentActive || before.Epoch != project.CollaborationEpoch {
 		t.Fatalf("预览应包含当前版本及受影响成员: %+v, %v", before, err)
 	}
 	if err := shares.GrantRole(ctx, owner, project.ID, viewer, model.CanvasRoleViewer); err != nil {
@@ -46,7 +46,7 @@ func verifyReopenModePreview(t *testing.T, repo *repository.CanvasCollaborationR
 	t.Helper()
 	ctx := t.Context()
 	preview, err := repo.ModePreview(ctx, owner, canvas, true)
-	if err != nil || preview.Editors != 1 || preview.Viewers != 1 || !preview.Active {
+	if err != nil || preview.Editors != 1 || preview.Viewers != 1 || !preview.Active || preview.CurrentActive || preview.Epoch == 0 {
 		t.Fatalf("重新开启应保留原成员的授权: %+v, %v", preview, err)
 	}
 	opened, err := repo.SetActiveConfirmed(ctx, owner, canvas, preview.Revision, true, preview.Preview)

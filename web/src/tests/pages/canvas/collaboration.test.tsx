@@ -42,6 +42,121 @@ const graph = (): CanvasGraphDto => ({
 const passResponse = <T,>(data: unknown): T => data as T;
 
 describe("画布协作增量", () => {
+  test("等待协作同步期间撤销资产库授权，停止入库请求", async () => {
+    const dom = await installDom();
+    const snapshot = {
+      epoch: 1,
+      role: "editor" as const,
+      canCopyToLibrary: true,
+      canvas: {
+        id: "revoke-library-access",
+        title: "协作",
+        description: null,
+        version: 8,
+        graph: graph(),
+        createdAt: "",
+        updatedAt: "",
+      },
+    };
+    const replay = Promise.withResolvers<unknown>();
+    const get = spyOn(service, "get").mockImplementation(() => passResponse(replay.promise));
+    const post = spyOn(service, "post").mockResolvedValue(undefined);
+    let connection: ReturnType<typeof useCanvasCollaboration> | undefined;
+    function Workspace() {
+      const current = useCanvasCollaboration(snapshot);
+      useEffect(() => {
+        connection = current;
+      }, [current]);
+      return null;
+    }
+    const view = await dom.mount(<Workspace />);
+    try {
+      const library = connection?.workbench?.library;
+      expect(library?.disabledReason).toBeUndefined();
+      await dom.act(async () => {
+        const synced = connection!.retrySync();
+        const copy = library!.add(
+          "first",
+          { kind: "image", label: "素材", assetId: "12", status: "done" },
+          null,
+        );
+        replay.resolve({
+          epoch: 1,
+          revision: 8,
+          role: "editor",
+          canCopyToLibrary: false,
+          events: [],
+        });
+        expect(await synced).toBe(true);
+        await expect(copy).rejects.toThrow("加入资产库需所有者授权");
+      });
+      expect(connection?.workbench?.library?.disabledReason).toBe("加入资产库需所有者授权");
+      expect(post).not.toHaveBeenCalled();
+    } finally {
+      await view.unmount();
+      post.mockRestore();
+      get.mockRestore();
+      dom.restore();
+    }
+  });
+
+  test("协作改名响应丢失时通过回放确认，并且不会重复写入", async () => {
+    const dom = await installDom();
+    const snapshot = {
+      epoch: 1,
+      role: "owner" as const,
+      canvas: {
+        id: "rename-canvas",
+        title: "原名",
+        description: null,
+        version: 8,
+        graph: graph(),
+        createdAt: "",
+        updatedAt: "",
+      },
+    };
+    let applied = false;
+    const post = spyOn(service, "post").mockImplementation(async () => {
+      applied = true;
+      throw new ApiError("响应丢失", "NETWORK_ERROR", 0);
+    });
+    const get = spyOn(service, "get").mockImplementation(async (_url, query) =>
+      passResponse({
+        epoch: 1,
+        role: "owner",
+        revision: applied ? 9 : 8,
+        cursor: applied ? 9 : 8,
+        title: applied ? "新名称" : "原名",
+        events: applied && query?.after === 8 ? [{ epoch: 1, revision: 9 }] : [],
+      }),
+    );
+    const current: { session?: ReturnType<typeof useCanvasCollaboration> } = {};
+    function Workspace() {
+      const session = useCanvasCollaboration(snapshot);
+      useEffect(() => {
+        current.session = session;
+      }, [session]);
+      return null;
+    }
+    try {
+      const view = await dom.mount(<Workspace />);
+      try {
+        await dom.act(async () => expect(await current.session?.rename("新名称")).toBe(true));
+        expect(current.session?.graph.title).toBe("新名称");
+        expect(current.session?.graph.getVersion()).toBe(9);
+        await dom.act(async () => expect(await current.session?.rename("新名称")).toBe(true));
+        expect(post).toHaveBeenCalledTimes(1);
+        expect(post.mock.calls[0]?.[1]).toEqual({ epoch: 1, revision: 8, title: "新名称" });
+      } finally {
+        await view.unmount();
+      }
+    } finally {
+      get.mockRestore();
+      post.mockRestore();
+      dom.restore();
+    }
+  });
+
   test("节点字段增量复用连线数组，连线增量复用节点数组", () => {
     const initial = graph();
     initial.edges.push({ id: "link", source: "first", target: "second" });
@@ -148,9 +263,9 @@ describe("画布协作增量", () => {
       events: [{ epoch: 1, revision: 9 }],
     });
     const rendered: CanvasGraphDto[] = [];
-    const current: { editor?: ReturnType<typeof useCanvasCollaboration>["editor"] } = {};
+    const current: { editor?: ReturnType<typeof useCanvasCollaboration>["graph"] } = {};
     function Workspace() {
-      const { editor } = useCanvasCollaboration(snapshot);
+      const { graph: editor } = useCanvasCollaboration(snapshot);
       const { connect } = editor;
       useEffect(() => {
         current.editor = editor;
@@ -558,7 +673,10 @@ describe("画布协作增量", () => {
         },
       ],
     });
-    let editor: ReturnType<typeof useCanvasCollaboration>["editor"] | undefined;
+    let editor: ReturnType<typeof useCanvasCollaboration>["graph"] | undefined;
+    let confirmGeneration:
+      | ReturnType<typeof useCanvasCollaboration>["confirmGeneration"]
+      | undefined;
     const snapshot = {
       epoch: 1,
       role,
@@ -573,7 +691,7 @@ describe("画布协作增量", () => {
       },
     };
     function Workspace() {
-      const { editor: currentEditor } = useCanvasCollaboration(snapshot);
+      const { graph: currentEditor, confirmGeneration: confirm } = useCanvasCollaboration(snapshot);
       const { connect } = currentEditor;
       useEffect(
         () =>
@@ -587,7 +705,8 @@ describe("画布协作增量", () => {
       );
       useEffect(() => {
         editor = currentEditor;
-      }, [currentEditor]);
+        confirmGeneration = confirm;
+      }, [currentEditor, confirm]);
       return null;
     }
     const view = await dom.mount(<Workspace />);
@@ -598,7 +717,7 @@ describe("画布协作增量", () => {
       ]);
       await dom.act(async () => {
         const flushed = generation
-          ? editor?.confirmGeneration("first", "test", { prompt: "确认的提示词" })
+          ? confirmGeneration?.("first", "test", { prompt: "确认的提示词" })
           : editor?.flush();
         const batch = await entered;
         dispatchCanvasRoomMessage({
@@ -699,9 +818,9 @@ describe("画布协作增量", () => {
         changes: batch.changes,
       });
     });
-    let flush: ReturnType<typeof useCanvasCollaboration>["editor"]["flush"] | undefined;
+    let flush: ReturnType<typeof useCanvasCollaboration>["graph"]["flush"] | undefined;
     function Workspace() {
-      const { editor } = useCanvasCollaboration(snapshot);
+      const { graph: editor } = useCanvasCollaboration(snapshot);
       const { connect, flush: flushEditor } = editor;
       useEffect(() => {
         flush = flushEditor;
@@ -746,6 +865,61 @@ describe("画布协作增量", () => {
     }
   });
 
+  test("撤权取消在途提交并丢弃晚到收据", async () => {
+    const dom = await installDom();
+    const initial = graph();
+    let current = initial;
+    let connection: ReturnType<typeof useCanvasCollaboration> | undefined;
+    const snapshot = {
+      epoch: 1,
+      role: "owner" as const,
+      canvas: {
+        id: "revoked-in-flight",
+        title: "协作",
+        description: null,
+        version: 8,
+        graph: initial,
+        createdAt: "",
+        updatedAt: "",
+      },
+    };
+    const receipt = Promise.withResolvers<CollaborationResult>();
+    const post = spyOn(service, "post").mockImplementation(() => receipt.promise);
+    function Workspace() {
+      const session = useCanvasCollaboration(snapshot);
+      const { connect } = session.graph;
+      useEffect(() => {
+        connection = session;
+      }, [session]);
+      useEffect(
+        () => connect({ read: () => current, render: (next) => (current = next) }),
+        [connect],
+      );
+      return null;
+    }
+    const view = await dom.mount(<Workspace />);
+    try {
+      const change = { kind: "node" as const, id: "first", fields: { "data.label": "本地修改" } };
+      await dom.act(async () => {
+        current = applyCollaborationChanges(current, [change]);
+        const flushing = connection!.graph.flush();
+        const signal = post.mock.calls[0]?.[2]?.signal;
+        const batch = post.mock.calls[0]?.[1] as CollaborationBatch;
+        connection!.discardAccess();
+        receipt.resolve({ epoch: 1, revision: 9, opId: batch.opId, changes: batch.changes });
+        expect(await flushing).toBe(false);
+        expect(signal?.aborted).toBe(true);
+      });
+      expect(connection!.graph.getVersion()).toBe(8);
+      expect(connection!.terminalSession?.state.saveStatus).toBe("ended");
+      expect(connection!.terminalSession?.graph.read()).toBeNull();
+    } finally {
+      await view.unmount();
+      post.mockRestore();
+      dom.restore();
+    }
+  });
+
   test("服务端拒绝的草稿暂停重试，独立编辑继续同步", async () => {
     const dom = await installDom();
     const initial = graph();
@@ -776,7 +950,7 @@ describe("画布协作增量", () => {
     const collaboration = { current: null as ReturnType<typeof useCanvasCollaboration> | null };
     function Workspace() {
       const session = useCanvasCollaboration(snapshot);
-      const { connect } = session.editor;
+      const { connect } = session.graph;
       useEffect(() => {
         collaboration.current = session;
       }, [session]);
@@ -797,17 +971,17 @@ describe("画布协作增量", () => {
       };
       await dom.act(async () => {
         current = applyCollaborationChanges(current, [first]);
-        const flushing = collaboration.current!.editor.flush();
+        const flushing = collaboration.current!.graph.flush();
         await entered.promise;
         current = applyCollaborationChanges(current, [dependent]);
-        void collaboration.current!.editor.flush();
+        void collaboration.current!.graph.flush();
         current = applyCollaborationChanges(current, [independent]);
         invalid.reject(new ApiError("协作操作不合法", 10001, 400));
         expect(await flushing).toBe(false);
       });
       expect(submissions.map((batch) => batch.changes)).toEqual([[first], [independent]]);
       expect(current.nodes.map(({ data }) => data.label)).toEqual(["旧标题", "独立修改"]);
-      expect(collaboration.current!.editor.status).toBe("conflict");
+      expect(collaboration.current!.graph.status).toBe("conflict");
       expect(
         collaboration.current!.conflicts.map(({ batch, rejected }) => [batch.opId, rejected]),
       ).toEqual([
@@ -817,9 +991,9 @@ describe("画布协作增量", () => {
       expect(collaboration.current!.conflicts[1]?.batch.changes).toEqual([dependent]);
 
       await dom.act(async () => {
-        expect(await collaboration.current!.editor.flush()).toBe(false);
+        expect(await collaboration.current!.graph.flush()).toBe(false);
         collaboration.current!.resolve(submissions[0].opId, false);
-        expect(await collaboration.current!.editor.flush()).toBe(true);
+        expect(await collaboration.current!.graph.flush()).toBe(true);
       });
       expect(submissions).toHaveLength(2);
       expect(collaboration.current!.conflicts).toHaveLength(0);
@@ -869,7 +1043,7 @@ describe("画布协作增量", () => {
         },
       };
       function Workspace() {
-        const { editor, role } = useCanvasCollaboration(snapshot);
+        const { graph: editor, role } = useCanvasCollaboration(snapshot);
         return <output>{`${role}:${editor.status}:${editor.title}`}</output>;
       }
       const view = await dom.mount(<Workspace />);
@@ -950,8 +1124,8 @@ describe("画布协作增量", () => {
       let view = await dom.mount(<Workspace />);
       try {
         await dom.act(async () => {
-          expect(collaboration.editor.undo()).toBe(true);
-          expect(await collaboration.editor.flush()).toBe(false);
+          expect(collaboration.graph.historyCommands.undo()).toBe(true);
+          expect(await collaboration.graph.flush()).toBe(false);
         });
         expect(submissions).toHaveLength(1);
         await view.unmount();
@@ -969,7 +1143,7 @@ describe("画布协作增量", () => {
         snapshot.role = "owner";
         view = await dom.mount(<Workspace />);
         await dom.act(async () => {
-          expect(await collaboration.editor.flush()).toBe(true);
+          expect(await collaboration.graph.flush()).toBe(true);
         });
         expect(submissions).toHaveLength(mode === "owner" ? 2 : 1);
       } finally {

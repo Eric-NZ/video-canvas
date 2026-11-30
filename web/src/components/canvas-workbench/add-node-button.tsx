@@ -17,12 +17,14 @@ const items = buildAddNodeItems();
 export function AddNodeButton({
   side,
   size = "lg",
+  disabled,
   onAdd,
   onUpload,
   onOpenAssets,
 }: {
   side: "right" | "top" | "bottom";
   size?: "default" | "lg";
+  disabled?: boolean;
   onAdd: (kind: NodeKind) => void;
   onUpload: () => void;
   onOpenAssets: () => void;
@@ -31,6 +33,7 @@ export function AddNodeButton({
     <DropdownMenu modal={false}>
       <ChromeTooltip label="添加节点" side={side}>
         <DropdownMenuTrigger
+          disabled={disabled}
           render={
             <ChromeButton
               variant="primary"

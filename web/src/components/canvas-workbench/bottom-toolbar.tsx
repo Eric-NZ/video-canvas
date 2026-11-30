@@ -1,116 +1,97 @@
-import { FolderOpen, Hand, History, MousePointer2, Redo2, Undo2 } from "lucide-react";
-
-import {
-  ChromeButton,
-  ChromePill,
-  ChromeSegment,
-  ChromeSeparator,
-  ChromeTooltip,
-} from "@/components/canvas/chrome/chrome";
-import type { CanvasTool } from "@/components/canvas";
-import type { NodeKind } from "@/types";
+import { ChromePill, ChromeSegment, ChromeSeparator } from "@/components/canvas/chrome/chrome";
+import type { CanvasEditorApi } from "@/components/canvas-editor/editor-api";
 
 import { AddNodeButton } from "./add-node-button";
-import { MOD } from "@/components/canvas-editor/keys";
+import { CanvasActionButton } from "./action-button";
+import {
+  createCanvasEditingActions,
+  resolveCanvasActions,
+  type CanvasAction,
+} from "./canvas-actions";
+import type { CanvasSession } from "./canvas-session";
 
-/**
- * 主工具条：添加节点、选择 / 抓手、撤销重做、资产库、任务历史。
- * 默认竖排贴左侧居中（无限画布）；horizontal 横排，放底部居中（短剧资产画布）。
- */
 export function BottomToolbar({
   orientation = "vertical",
-  tool,
-  onToolChange,
-  onAdd,
-  onUpload,
-  onOpenAssets,
-  canUndo,
-  canRedo,
-  onUndo,
-  onRedo,
-  taskHistory,
+  editor,
+  session,
+  taskHistoryOpen,
+  extensions = [],
 }: {
   orientation?: "vertical" | "horizontal";
-  tool: CanvasTool;
-  onToolChange: (tool: CanvasTool) => void;
-  onAdd: (kind: NodeKind) => void;
-  onUpload: () => void;
-  /** 打开资产库弹框：底栏按钮和「添加节点」菜单里的「从资产库添加」共用 */
-  onOpenAssets: () => void;
-  canUndo?: boolean;
-  canRedo?: boolean;
-  onUndo?: () => void;
-  onRedo?: () => void;
-  /** 由使用者提供任务抽屉的开关。 */
-  taskHistory?: { open: boolean; show: () => void };
+  editor: CanvasEditorApi;
+  session: Pick<CanvasSession, "state" | "commands" | "tasks">;
+  taskHistoryOpen?: boolean;
+  extensions?: readonly CanvasAction[];
 }) {
   const vertical = orientation === "vertical";
-  // 竖排时提示和菜单往右弹，横排（在底部）时往上弹
   const side = vertical ? "right" : "top";
-  // 胶囊里分隔线的方向和胶囊排列方向相反
   const separator = vertical ? "horizontal" : "vertical";
-
+  const { actions } = createCanvasEditingActions(session, editor, taskHistoryOpen);
+  const editing = resolveCanvasActions(session.state, [...actions, ...extensions], "editing");
   return (
-    <ChromePill size="lg" orientation={orientation}>
-      <AddNodeButton side={side} onAdd={onAdd} onUpload={onUpload} onOpenAssets={onOpenAssets} />
-
-      <ChromeSeparator orientation={separator} />
-
-      <ChromeSegment
-        id="canvas-tool"
-        size="lg"
-        orientation={orientation}
-        tooltipSide={side}
-        value={tool}
-        onValueChange={onToolChange}
-        items={[
-          { value: "select", label: "选择", shortcut: "V", icon: <MousePointer2 /> },
-          { value: "pan", label: "抓手", shortcut: "H", icon: <Hand /> },
-        ]}
-      />
-
-      {(onUndo || onRedo) && <ChromeSeparator orientation={separator} />}
-
-      {onUndo && (
-        <ChromeTooltip label="撤销" shortcut={`${MOD}Z`} side={side}>
-          <ChromeButton size="lg" aria-label="撤销" disabled={!canUndo} onClick={onUndo}>
-            <Undo2 />
-          </ChromeButton>
-        </ChromeTooltip>
-      )}
-      {onRedo && (
-        <ChromeTooltip label="重做" shortcut={`⇧${MOD}Z`} side={side}>
-          <ChromeButton size="lg" aria-label="重做" disabled={!canRedo} onClick={onRedo}>
-            <Redo2 />
-          </ChromeButton>
-        </ChromeTooltip>
-      )}
-
-      <ChromeSeparator orientation={separator} className="max-sm:hidden" />
-
-      <ChromeTooltip label="资产库" side={side}>
-        <ChromeButton
-          size="lg"
-          aria-label="资产库"
-          className="max-sm:hidden"
-          onClick={onOpenAssets}
-        >
-          <FolderOpen />
-        </ChromeButton>
-      </ChromeTooltip>
-      {taskHistory && (
-        <ChromeTooltip label="任务历史" side={side}>
-          <ChromeButton
-            size="lg"
-            aria-label="任务历史"
-            className="max-sm:hidden"
-            active={taskHistory.open}
-            onClick={taskHistory.show}
-          >
-            <History />
-          </ChromeButton>
-        </ChromeTooltip>
-      )}
+    <ChromePill size="lg" orientation={orientation} data-canvas-edit-toolbar={orientation}>
+      {editing.map((action, index) => (
+        <EditingControl
+          key={action.id}
+          action={action}
+          previous={editing[index - 1]?.control}
+          first={index === 0}
+          side={side}
+          separator={separator}
+        />
+      ))}
     </ChromePill>
+  );
+}
+
+function EditingControl({
+  action,
+  first,
+  previous,
+  separator,
+  side,
+}: {
+  action: ReturnType<typeof resolveCanvasActions>[number];
+  first: boolean;
+  previous: CanvasAction["control"];
+  separator: "horizontal" | "vertical";
+  side: "top" | "right";
+}) {
+  if (action.control === "add-node") {
+    return (
+      <AddNodeButton
+        side={side}
+        disabled={action.disabled}
+        onAdd={action.onAdd}
+        onUpload={action.onUpload}
+        onOpenAssets={action.onOpenAssets}
+      />
+    );
+  }
+  if (action.control === "tools") {
+    return (
+      <>
+        {!first && <ChromeSeparator orientation={separator} />}
+        <ChromeSegment
+          id="canvas-tool"
+          size="lg"
+          orientation={separator === "vertical" ? "horizontal" : "vertical"}
+          tooltipSide={side}
+          disabled={action.disabled}
+          value={action.toolValue}
+          onValueChange={action.onToolChange}
+          items={action.toolItems}
+        />
+      </>
+    );
+  }
+  if (action.control === "background") return null;
+  return (
+    <>
+      {!first && (previous === "tools" || previous === "add-node" || action.id === "assets") && (
+        <ChromeSeparator orientation={separator} className={action.className} />
+      )}
+      <CanvasActionButton action={action} size="lg" side={side} />
+    </>
   );
 }

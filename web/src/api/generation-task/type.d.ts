@@ -145,6 +145,12 @@ export type ServerMessage =
     }
   /** 订阅状态。 */
   | { type: "subscribed" | "unsubscribed"; channel: string }
+  /** 编辑成员需要重新读取本代协作的任务摘要。 */
+  | {
+      type: "canvas.tasks_changed";
+      channel: string;
+      data: { canvasId: string; epoch: CanvasVersion };
+    }
   /** 协作房间内由服务端标记成员身份的临时状态。 */
   | { type: "canvas.presence" | "canvas.attendance"; channel: string; data: CanvasPresenceEvent }
   /** 协作节点的公开进度，连接慢时允许丢弃。 */

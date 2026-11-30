@@ -15,7 +15,7 @@ import {
   type CollaborationChange,
 } from "./collaboration-graph";
 
-type PendingEdit = {
+export type PendingEdit = {
   batch: CollaborationBatch;
   createdAt: number;
   dependencies: string[];
@@ -122,6 +122,10 @@ export class CanvasCollaborationSession {
 
   get unsaved() {
     return this.pending.length > 0;
+  }
+
+  get pendingCount() {
+    return this.pending.length + Number(this.pendingUndo !== null);
   }
 
   get undoId() {

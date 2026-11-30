@@ -86,7 +86,13 @@ function NodeGenerationProgress({ sample }: { sample: ProgressSample }) {
 }
 
 /** 在线列表只响应人员或用户名变化。 */
-export function CanvasPresenceRoster({ presence }: { presence: CanvasRoomPresence }) {
+export function CanvasPresenceRoster({
+  presence,
+  canFollow,
+}: {
+  presence: CanvasRoomPresence;
+  canFollow: boolean;
+}) {
   const members = useSyncExternalStore(presence.subscribeRoster, presence.getRoster);
   const following = useSyncExternalStore(presence.subscribeFollowing, presence.getFollowing);
   const followingUsername = members.find(({ id }) => id === following)?.username;
@@ -121,22 +127,24 @@ export function CanvasPresenceRoster({ presence }: { presence: CanvasRoomPresenc
             >
               <span className="size-2 rounded-full" style={{ backgroundColor: memberColor(id) }} />
             </button>
-            <button
-              type="button"
-              title={following === id ? "结束跟随" : `跟随${username}的视角`}
-              aria-label={following === id ? "结束跟随" : `跟随${username}的视角`}
-              aria-pressed={following === id}
-              className="hover:bg-chrome-hover aria-pressed:text-foreground grid size-6 place-items-center rounded-full"
-              onClick={() => {
-                if (following === id) presence.stopFollowing();
-                else presence.follow(id);
-              }}
-            >
-              <Eye className="size-3.5" aria-hidden />
-            </button>
+            {canFollow && (
+              <button
+                type="button"
+                title={following === id ? "结束跟随" : `跟随${username}的视角`}
+                aria-label={following === id ? "结束跟随" : `跟随${username}的视角`}
+                aria-pressed={following === id}
+                className="hover:bg-chrome-hover aria-pressed:text-foreground grid size-6 place-items-center rounded-full"
+                onClick={() => {
+                  if (following === id) presence.stopFollowing();
+                  else presence.follow(id);
+                }}
+              >
+                <Eye className="size-3.5" aria-hidden />
+              </button>
+            )}
           </span>
         ))}
-      {followingUsername && <span role="status">正在跟随{followingUsername}</span>}
+      {canFollow && followingUsername && <span role="status">正在跟随{followingUsername}</span>}
     </div>
   );
 }

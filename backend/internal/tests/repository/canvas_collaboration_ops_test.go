@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -305,5 +307,66 @@ func TestCanvasCollaborationConcurrentOps(t *testing.T) {
 	want := `{"nodes":[{"id":"group","type":"group"},{"id":"node","type":"canvas","parentId":"group","data":{"label":"甲"},"position":{"x":42,"y":9}}],"edges":[],"appearance":{"background":"grid"},"viewport":{"x":5,"y":8,"zoom":0.6}}`
 	if err != nil || snapshot.Revision != 10 || !jsonEqual(snapshot.PayloadJSON, want) {
 		t.Fatalf("共享快照应包含两个确认字段且无冲突批次的写入: %+v, %v", snapshot, err)
+	}
+}
+
+func TestCanvasCollaborationRenameAndNodeVersionContinuity(t *testing.T) {
+	db, repo, owner, _, _, project := newCollaborationFixture(t)
+	ctx := t.Context()
+	baseRevision := project.Revision
+	batch := collaborationEdit(project, "node-and-rename-race", "data.label", `"并发节点"`)
+	management := model.CanvasManagementReq{Revision: baseRevision, Epoch: &project.CollaborationEpoch, Title: "并发标题"}
+
+	var group sync.WaitGroup
+	group.Add(2)
+	commitResults := make(chan *repository.CanvasCollaborationCommit, 1)
+	commitErrors := make(chan error, 1)
+	manageResults := make(chan *model.CanvasProject, 1)
+	manageErrors := make(chan error, 1)
+	go func() {
+		defer group.Done()
+		result, err := repo.Commit(ctx, owner, project.ID, batch)
+		commitResults <- result
+		commitErrors <- err
+	}()
+	go func() {
+		defer group.Done()
+		result, err := repo.Manage(ctx, owner, project.ID, management)
+		manageResults <- result
+		manageErrors <- err
+	}()
+	group.Wait()
+	commitResult := <-commitResults
+	commitErr := <-commitErrors
+	manageResult := <-manageResults
+	manageErr := <-manageErrors
+	if commitErr != nil || commitResult == nil || len(commitResult.Changes) != 1 || len(commitResult.Conflicts) != 0 {
+		t.Fatalf("标题与独立节点字段应能并发合并: %+v, %v", commitResult, commitErr)
+	}
+	if manageErr == nil {
+		if manageResult == nil || manageResult.Revision != baseRevision+1 || commitResult.Revision != baseRevision+2 {
+			t.Fatalf("标题先提交时节点应在随后版本合并: 管理=%+v 节点=%+v", manageResult, commitResult)
+		}
+	} else {
+		if !errors.Is(manageErr, repository.ErrRevisionConflict) || commitResult.Revision != baseRevision+1 {
+			t.Fatalf("节点先提交时标题应收到版本冲突: 节点=%+v, 管理=%v", commitResult, manageErr)
+		}
+		management.Revision = commitResult.Revision
+		latest, err := repo.Manage(ctx, owner, project.ID, management)
+		if err != nil || latest.Revision != baseRevision+2 || latest.Title != management.Title {
+			t.Fatalf("节点赢家后的标题提交应连续推进: %+v, %v", latest, err)
+		}
+	}
+
+	current, _, err := repo.Snapshot(ctx, owner, project.ID)
+	if err != nil || current.Revision != baseRevision+2 || current.Title != management.Title || !strings.Contains(string(current.PayloadJSON), "并发节点") {
+		t.Fatalf("并发后的快照应同时包含标题和节点: %+v, %v", current, err)
+	}
+	var events []model.CanvasCollaborationEvent
+	if err := db.Where("canvas_id = ?", project.ID).Order("revision").Find(&events).Error; err != nil {
+		t.Fatal(err)
+	}
+	if len(events) != 2 || events[0].Revision != baseRevision+1 || events[1].Revision != baseRevision+2 {
+		t.Fatalf("标题和节点应各产生一条版本连续的事件: %+v", events)
 	}
 }

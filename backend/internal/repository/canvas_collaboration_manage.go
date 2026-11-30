@@ -18,7 +18,9 @@ import (
 // CanvasModePreview 描述切换到目标模式时受影响的现有成员范围。
 type CanvasModePreview struct {
 	model.CanvasArchivePreview
-	Active bool `json:"active"`
+	Active        bool   `json:"active"`
+	CurrentActive bool   `json:"currentActive"`
+	Epoch         uint64 `json:"epoch"`
 }
 
 // ModePreview 从同一事务视图读取当前画布版本和成员授权。
@@ -44,7 +46,7 @@ func canvasModePreview(tx *gorm.DB, project *model.CanvasProject, active bool) (
 	}
 	key := fmt.Appendf(nil, "canvas-mode/%s/%d/%t/%t", impact.Preview, project.CollaborationEpoch, project.CollaborationActive, active)
 	impact.Preview = fmt.Sprintf("%x", sha256.Sum256(key))
-	return &CanvasModePreview{CanvasArchivePreview: *impact, Active: active}, nil
+	return &CanvasModePreview{CanvasArchivePreview: *impact, Active: active, CurrentActive: project.CollaborationActive, Epoch: project.CollaborationEpoch}, nil
 }
 
 // ArchivePreview 读取当前画布版本及归档时会撤销的成员范围。
@@ -82,6 +84,9 @@ func (r *CanvasCollaborationRepository) Manage(ctx context.Context, owner, canva
 		if project.UserID != owner {
 			return ErrNotFound
 		}
+		if req.Epoch != nil && (!project.CollaborationActive || project.CollaborationEpoch != *req.Epoch) {
+			return ErrCanvasCollaborationSession
+		}
 		if project.Revision != req.Revision {
 			return ErrRevisionConflict
 		}
@@ -101,6 +106,21 @@ func validCanvasManagement(req model.CanvasManagementReq, title string) bool {
 	return req.Preview == "" && title != "" && !strings.ContainsRune(title, 0) && utf8.RuneCountInString(title) <= 255
 }
 
+func canvasArchiveReceipt(owner, canvas uint64, preview string) model.CanvasCollaborationReceipt {
+	key := sha256.Sum256([]byte("canvas-archive/" + preview))
+	return model.CanvasCollaborationReceipt{CanvasID: canvas, ActorID: owner, OpID: fmt.Sprintf("archive:%x", key[:28]), RequestHash: preview, Result: []byte(`{"archived":true}`)}
+}
+
+// ArchiveReceipt 查询当前操作者是否已使用指定的确认摘要归档画布。
+func (r *CanvasCollaborationRepository) ArchiveReceipt(ctx context.Context, owner, canvas uint64, preview string) (bool, error) {
+	receipt := canvasArchiveReceipt(owner, canvas, preview)
+	var found bool
+	query := r.db.WithContext(ctx).Model(&model.CanvasCollaborationReceipt{}).Select("1").
+		Where("canvas_id = ? AND actor_id = ? AND op_id = ? AND request_hash = ?", canvas, owner, receipt.OpID, preview)
+	err := r.db.WithContext(ctx).Raw("SELECT EXISTS (?)", query).Scan(&found).Error
+	return found, err
+}
+
 func archiveCanvasProject(ctx context.Context, tx *gorm.DB, project *model.CanvasProject, expected string) error {
 	preview, err := canvasArchivePreview(tx, project)
 	if err != nil {
@@ -111,6 +131,10 @@ func archiveCanvasProject(ctx context.Context, tx *gorm.DB, project *model.Canva
 	}
 	shares := NewCanvasShareRepository(tx)
 	if err := shares.Ready(ctx, project.UserID, project.ID); err != nil {
+		return err
+	}
+	receipt := canvasArchiveReceipt(project.UserID, project.ID, expected)
+	if err := tx.Create(&receipt).Error; err != nil {
 		return err
 	}
 	return shares.retire(ctx, project.UserID, project.ID)

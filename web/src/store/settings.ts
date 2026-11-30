@@ -51,7 +51,7 @@ type SettingsActions = {
   addCustomModel: (model: Omit<CustomModel, "id">) => void;
   updateCustomModel: (id: string, patch: Omit<CustomModel, "id">) => void;
   removeCustomModel: (id: string) => void;
-  resetSettings: () => void;
+  resetSettings: (keys?: readonly (keyof Settings)[]) => void;
 };
 
 export type SettingsStore = Settings & SettingsActions;
@@ -109,9 +109,12 @@ export const useSettingsStore = create<SettingsStore>()(
           customModels: get().customModels.filter((model) => model.id !== id),
         }),
 
-      resetSettings: () => {
-        set(DEFAULT_SETTINGS);
-        applyTheme(DEFAULT_SETTINGS.theme);
+      resetSettings: (keys) => {
+        const defaults = keys
+          ? Object.fromEntries(keys.map((key) => [key, DEFAULT_SETTINGS[key]]))
+          : DEFAULT_SETTINGS;
+        set(defaults);
+        if (!keys || keys.includes("theme")) applyTheme(DEFAULT_SETTINGS.theme);
       },
     }),
     {

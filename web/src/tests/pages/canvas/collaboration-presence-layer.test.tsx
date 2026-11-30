@@ -48,7 +48,7 @@ test.each([
   }
 });
 
-test("在线列表收到用户名后可按用户名定位及跟随", async () => {
+test.each([true, false])("定位与跟随分别受能力控制（%s）", async (canFollow) => {
   const dom = await installDom();
   const presence = new CanvasRoomPresence("canvas", 3);
   const api = { canvasId: "canvas" } as CanvasEditorApi;
@@ -57,7 +57,7 @@ test("在线列表收到用户名后可按用户名定位及跟随", async () =>
   const app = await dom.mount(
     <ReactFlowProvider>
       <CanvasEditorApiProvider value={api}>
-        <CanvasPresenceRoster presence={presence} />
+        <CanvasPresenceRoster presence={presence} canFollow={canFollow} />
       </CanvasEditorApiProvider>
     </ReactFlowProvider>,
   );
@@ -65,6 +65,10 @@ test("在线列表收到用户名后可按用户名定位及跟随", async () =>
     expect(app.container.querySelector("button")).toBeNull();
     await dom.act(() => presence.receive({ ...state, actorUsername: "小林" }));
     expect(app.container.querySelector('[aria-label="定位小林"]')).not.toBeNull();
+    if (!canFollow) {
+      expect(app.container.querySelector('[aria-label="跟随小林的视角"]')).toBeNull();
+      return;
+    }
     await dom.click(app.container.querySelector('[aria-label="跟随小林的视角"]'));
     await dom.act(() => presence.receive(state));
     expect(app.container.querySelector('[role="status"]')?.textContent).toBe("正在跟随小林");

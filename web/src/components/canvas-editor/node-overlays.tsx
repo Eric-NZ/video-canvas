@@ -1,10 +1,8 @@
-import { useCallback, useContext, useState, type ReactNode } from "react";
+import { useCallback, useState, type ReactNode } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { NodeToolbar, Position, useStore } from "@xyflow/react";
 import { toast } from "sonner";
 
-import { addToLibrary } from "@/api/asset-library";
-import { copyCanvasAssetToLibrary } from "@/api/canvas/collaboration";
 import { FolderPickerDialog } from "@/components/assets/folder-picker-dialog";
 import { NodeActionBar } from "@/components/canvas/node-action-bar";
 import { DoodleOverlay } from "@/components/canvas/doodle-overlay";
@@ -33,10 +31,11 @@ import { useOutpaintStore } from "@/store/outpaint";
 import { useStoryboardEditor } from "@/store/storyboard-editor";
 import { useTrimStore } from "@/store/trim";
 import type { CanvasNodeData } from "@/types";
-import { CanvasLibraryContext } from "@/utils/canvas/canvas-id";
+import { useOptionalCanvasSession } from "@/components/canvas-workbench/canvas-session";
+import { personalCanvasLibrary } from "@/hooks/canvas-library-adapter";
 import { downloadMedia, downloadName } from "@/utils/canvas/download";
 import { canReplaceImage } from "@/utils/canvas/fill-upload";
-import { addNodeToLibrary, canAddToLibrary } from "@/utils/canvas/library-entry";
+import { canAddToLibrary } from "@/utils/canvas/library-entry";
 import { toolbarGate } from "@/utils/canvas/node-toolbar-state";
 import { outpaintModels } from "@/utils/canvas/outpaint-node";
 import { supportsTrim, UNSUPPORTED_TRIM_MESSAGE } from "@/utils/canvas/trim-engine";
@@ -95,7 +94,8 @@ export function NodeOverlays({
   children?: (width: number) => ReactNode;
 }) {
   const previewNode = useNodePreview();
-  const library = useContext(CanvasLibraryContext);
+  const session = useOptionalCanvasSession();
+  const library = session ? session.library : personalCanvasLibrary;
   const { toolbarExtra, toolbarVisible, readOnly } = useNodeExtensions();
   const { width, shift } = usePanelPlacement(id);
   const paneBusy = usePaneBusy();
@@ -213,33 +213,15 @@ export function NodeOverlays({
           )
       : undefined,
     // 只有素材已存到服务端的图片、视频、音频节点才有这个按钮，不限来源
-    addToLibrary: canAddToLibrary(data) ? () => setPickingFolder(true) : undefined,
+    addToLibrary: library && canAddToLibrary(data) ? () => setPickingFolder(true) : undefined,
     // 只有已有主图、没在生成的图片节点能换；空节点走自己的「素材库」
     replaceFromLibrary:
       fillActions && canReplaceImage(data) ? () => fillActions.pickReplace(id) : undefined,
   };
   /** 选好文件夹后加入资产库；失败（请求层已弹提示）抛出，让选择器保持打开 */
   const confirmAddToLibrary = async (folderId: string | null, name?: string) => {
-    if (library && data.assetId) {
-      if (!library.allowed) {
-        toast.error("加入资产库需所有者授权");
-        throw new Error("Canvas library permission required");
-      }
-      if (!(await library.flush())) {
-        toast.error("画布尚未同步，请同步后再加入资产库");
-        throw new Error("Canvas has unsynced edits");
-      }
-      await copyCanvasAssetToLibrary(
-        library.canvasId,
-        library.epoch,
-        id,
-        data.assetId,
-        folderId,
-        name,
-      );
-    } else {
-      await addNodeToLibrary(data, folderId, { addToLibrary }, name);
-    }
+    if (!library) throw new Error("Canvas library is unavailable");
+    await library.add(id, data, folderId, name);
     toast.success("已加入资产库");
   };
 
@@ -289,7 +271,7 @@ export function NodeOverlays({
               gate={gate}
               onAction={onAction}
               onTail={onTail}
-              libraryPermissionRequired={library?.allowed === false}
+              libraryDisabledReason={library?.disabledReason}
               onGridPick={startGridSplit}
               extra={toolbarExtra?.({ id, data })}
             />

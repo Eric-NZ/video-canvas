@@ -1,4 +1,4 @@
-import { useCallback, useContext, useEffect } from "react";
+import { useCallback, useEffect } from "react";
 import { ChevronDown } from "lucide-react";
 import { Position, useReactFlow } from "@xyflow/react";
 import { toast } from "sonner";
@@ -69,7 +69,8 @@ import type { VideoNodeView } from "@/utils/tasks/node-view";
 import { VersionBadge } from "@/components/canvas/version-badge";
 import { showVersionBadge } from "@/utils/canvas/versions";
 import { useSharedCanvas } from "@/utils/canvas/read-only";
-import { CanvasGenerationContext, useCurrentCanvasId } from "@/utils/canvas/canvas-id";
+import { useCurrentCanvasId } from "@/utils/canvas/canvas-id";
+import { useCanvasGeneration } from "@/hooks/canvas-generation-adapter";
 import { deriveVideoNodeView } from "@/utils/tasks/node-view";
 
 import { useRegisterNodeActions } from "./node-actions";
@@ -182,7 +183,7 @@ export function TaskPromptPanel({
 }) {
   const { beginTextEdit } = useNodeExtensions();
   const canvasId = useCurrentCanvasId();
-  const collaboration = useContext(CanvasGenerationContext);
+  const generation = useCanvasGeneration();
   const meta = NODE_META.get(kind);
   // 连着图片 / 视频 / 音频节点，或手动加过参考素材，就算有参考素材（文本不算）
   const hasRefs =
@@ -207,7 +208,7 @@ export function TaskPromptPanel({
     ? { tone: "error" as const, text: vm.submitError }
     : vm.offline
       ? { tone: "error" as const, text: "这个模型已经下线，请换一个模型后再生成" }
-      : collaboration?.canGenerate === false
+      : !generation.canGenerate
         ? { tone: "info" as const, text: "可编辑提示词与参数，发起生成需画布所有者授权" }
         : null;
 
@@ -445,16 +446,16 @@ function MediaTaskNode({
   const retryable = view.phase === "failed";
   /** 扩图的合成图还没传上去（读图 / 合成 / 上传阶段失败）：重试是从合成重来，不是重新提交任务 */
   const outpaintBeforeUpload = !!data.outpaintFrom && manualRefs(vm.params, "images").length === 0;
-  const collaboration = useContext(CanvasGenerationContext);
+  const generationAdapter = useCanvasGeneration();
   const retryOutpaint = useCallback(async () => {
-    if (collaboration?.canGenerate === false) return;
+    if (!generationAdapter.canGenerate) return;
     const started = await outpaintRunner.retry(
       id,
       (nodeId, update) => updateNodeData(nodeId, (node) => update(node.data)),
-      collaboration ?? undefined,
+      generationAdapter,
     );
     if (!started) toast("扩图的重试材料已经失效，请回到原图重新扩图");
-  }, [collaboration, id, updateNodeData]);
+  }, [generationAdapter, id, updateNodeData]);
   /** 上传失败的重试是用留着的文件重新传，不是重新提交生成任务；文件没了（刷新后）就没有重试 */
   const retry = uploadFailed
     ? uploadRunner.canRetry(id)

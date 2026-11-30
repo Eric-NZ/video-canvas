@@ -37,15 +37,17 @@ type StoryboardDeps struct {
 	Caller      stepkit.Caller   // 文本模型调用（和营销环节共用一个）
 	Credits     StepCreditPolicy // 新账户初始积分
 	Broadcaster ws.Broadcaster   // 为 nil 时不推送
+	CanvasBus   *ws.CanvasCollaborationBus
 }
 
 // StoryboardService 是画布分镜表的「从剧本拆分镜」：异步任务，worker 调 Agent 模型，按实际用量扣费，失败不扣。
 type StoryboardService struct {
-	repo    StoryboardRepo
-	models  provider.Registry
-	runner  *stepkit.Runner
-	credits StepCreditPolicy
-	bc      ws.Broadcaster
+	repo      StoryboardRepo
+	models    provider.Registry
+	runner    *stepkit.Runner
+	credits   StepCreditPolicy
+	bc        ws.Broadcaster
+	canvasBus *ws.CanvasCollaborationBus
 }
 
 // NewStoryboardService 创建拆分镜服务。
@@ -54,7 +56,7 @@ func NewStoryboardService(d StoryboardDeps) *StoryboardService {
 	if bc == nil {
 		bc = ws.NopBroadcaster{}
 	}
-	return &StoryboardService{repo: d.Repo, models: d.Models, runner: stepkit.NewRunner(d.Caller), credits: d.Credits, bc: bc}
+	return &StoryboardService{repo: d.Repo, models: d.Models, runner: stepkit.NewRunner(d.Caller), credits: d.Credits, bc: bc, canvasBus: d.CanvasBus}
 }
 
 // Split 提交一次拆分镜：校验剧本和画布归属、预估余额够不够，然后在同一个事务里插任务行并入队，立刻返回任务摘要。
@@ -114,6 +116,7 @@ func (s *StoryboardService) Split(ctx context.Context, userID, canvasID uint64, 
 		}
 		return nil, collaborationError(err)
 	}
+	s.publishCanvasTasksChanged(ctx, job)
 	return splitJobView(job), nil
 }
 
@@ -512,4 +515,12 @@ func splitJobView(job *model.StoryboardSplitJob) *model.StoryboardSplitResp {
 func (s *StoryboardService) publish(ctx context.Context, job *model.StoryboardSplitJob) {
 	channel := ws.UserChannel(job.UserID)
 	s.bc.Publish(ctx, channel, ws.Message{Type: ws.TypeStoryboardSplit, Channel: channel, Data: splitJobView(job)})
+	s.publishCanvasTasksChanged(ctx, job)
+}
+
+// publishCanvasTasksChanged 通知编辑成员重新读取授权摘要。
+func (s *StoryboardService) publishCanvasTasksChanged(ctx context.Context, job *model.StoryboardSplitJob) {
+	if s.canvasBus != nil && job.CollaborationEpoch > 0 {
+		s.canvasBus.Notice(ctx, ws.CanvasCollaborationNotice{CanvasID: idcodec.Encode(job.CanvasID), Epoch: job.CollaborationEpoch, TasksChanged: true})
+	}
 }

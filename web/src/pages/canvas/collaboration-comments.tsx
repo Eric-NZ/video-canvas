@@ -2,11 +2,7 @@ import type { CanvasVersion } from "@/utils/canvas/collaboration-version";
 
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import {
-  addCanvasComment,
-  getCanvasComments,
-  type CanvasCommentRequest,
-} from "@/api/canvas/collaboration";
+import type { CanvasCommentsAdapter } from "@/components/canvas-workbench/canvas-session";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { ApiError } from "@/utils/requests/request";
@@ -15,7 +11,7 @@ const accessDenied = (failure: unknown) =>
   failure instanceof ApiError &&
   ([401, 403, 404].includes(failure.status ?? 0) || failure.code === 30018);
 
-type CommentPage = Awaited<ReturnType<typeof getCanvasComments>> & { keepHistory?: true };
+type CommentPage = Awaited<ReturnType<CanvasCommentsAdapter["list"]>> & { keepHistory?: true };
 
 function mergeLatestComments(current: CommentPage | undefined, latest: CommentPage): CommentPage {
   if (!current?.keepHistory || !latest.before) return latest;
@@ -34,10 +30,12 @@ export function CanvasCommentThread({
   canvasId,
   nodeId,
   epoch,
+  adapter,
 }: {
   canvasId: string;
   nodeId: string;
   epoch: CanvasVersion;
+  adapter: Omit<CanvasCommentsAdapter, "open">;
 }) {
   const [page, setPage] = useState<CommentPage>();
   const [body, setBody] = useState("");
@@ -47,7 +45,7 @@ export function CanvasCommentThread({
   const [error, setError] = useState("");
   const [access, setAccess] = useState(true);
   const [reload, setReload] = useState(0);
-  const request = useRef<CanvasCommentRequest | null>(null);
+  const request = useRef<Parameters<CanvasCommentsAdapter["add"]>[0] | null>(null);
   const threadLife = useRef<AbortController | null>(null);
   const lastCommit = useRef(0);
   const clearAccess = useCallback(() => {
@@ -67,7 +65,8 @@ export function CanvasCommentThread({
       if (loading || controller.signal.aborted) return;
       loading = true;
       const commit = lastCommit.current;
-      void getCanvasComments(canvasId, nodeId, epoch, undefined, controller.signal)
+      void adapter
+        .list(nodeId, undefined, controller.signal)
         .then((next) => {
           if (!controller.signal.aborted && commit === lastCommit.current)
             setPage((current) => mergeLatestComments(current, next));
@@ -92,17 +91,17 @@ export function CanvasCommentThread({
       clearInterval(timer);
       document.removeEventListener("visibilitychange", loadWhenVisible);
     };
-  }, [canvasId, nodeId, epoch, reload, clearAccess]);
+  }, [adapter, canvasId, nodeId, epoch, reload, clearAccess]);
 
   const send = async () => {
     if (busy || !body.trim() || !access) return;
     const signal = threadLife.current?.signal;
     if (!signal || signal.aborted) return;
-    request.current ??= { epoch, nodeId, opId: crypto.randomUUID(), body: body.trim(), mentions };
+    request.current ??= { nodeId, opId: crypto.randomUUID(), body: body.trim(), mentions };
     setBusy(true);
     setError("");
     try {
-      const result = await addCanvasComment(canvasId, request.current, signal);
+      const result = await adapter.add(request.current, signal);
       if (signal.aborted) return;
       lastCommit.current++;
       setPage((current) =>
@@ -134,7 +133,7 @@ export function CanvasCommentThread({
       current?.before === cursor ? { ...current, keepHistory: true } : current,
     );
     try {
-      const result = await getCanvasComments(canvasId, nodeId, epoch, cursor, signal);
+      const result = await adapter.list(nodeId, cursor, signal);
       if (signal.aborted) return;
       setPage((current) => {
         if (current?.before !== cursor) return current;

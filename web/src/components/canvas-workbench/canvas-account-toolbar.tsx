@@ -4,13 +4,10 @@ import { useNavigate } from "react-router";
 import {
   Keyboard,
   LogOut,
-  Monitor,
-  Moon,
   MoreHorizontal,
   Settings,
   ShieldCheck,
   Sparkle,
-  Sun,
   User,
 } from "lucide-react";
 
@@ -26,20 +23,13 @@ import {
   DropdownMenuGroup,
   DropdownMenuItem,
   DropdownMenuLabel,
-  DropdownMenuRadioGroup,
-  DropdownMenuRadioItem,
   DropdownMenuSeparator,
   DropdownMenuShortcut,
-  DropdownMenuSub,
-  DropdownMenuSubContent,
-  DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { UserAvatar } from "@/components/user-avatar";
-import type { ThemeSetting } from "@/lib/theme";
 import { cn } from "@/lib/utils";
-import { useSettingsStore } from "@/store";
 import { openPaymentStore } from "@/components/payment/payment-dialog";
 import { useCreditsStore } from "@/store/credits";
 import { useHasPendingOrder, usePaymentEnabled } from "@/store/payment";
@@ -49,12 +39,6 @@ import { canEnterAdmin } from "@/utils/admin/role";
 import { displayName } from "@/utils/profile/profile-rules";
 import { logout } from "@/utils/storage/session";
 import { getRole, getToken } from "@/utils/storage/token";
-
-const THEMES: { value: ThemeSetting; label: string; icon: typeof Sun }[] = [
-  { value: "system", label: "跟随系统", icon: Monitor },
-  { value: "dark", label: "深色", icon: Moon },
-  { value: "light", label: "浅色", icon: Sun },
-];
 
 const WS_TEXT: Record<ConnectionState, string> = {
   idle: "实时进度未连接",
@@ -206,23 +190,23 @@ export function CreditsPill() {
 }
 
 /** 右上角：更多菜单、积分、账户 */
-export function TopRightBar({
+export function CanvasAccountToolbar({
   onOpenSettings,
   onOpenShortcuts,
+  showCredits,
 }: {
   onOpenSettings: () => void;
-  onOpenShortcuts: () => void;
+  onOpenShortcuts?: () => void;
+  showCredits: boolean;
 }) {
   const navigate = useNavigate();
-  const theme = useSettingsStore((state) => state.theme);
-  const updateSettings = useSettingsStore((state) => state.updateSettings);
   const tokenUsername = useUsername();
   const me = useMeStore((state) => state.me);
   const username = displayName(me) || tokenUsername;
   const showAdmin = useCanEnterAdmin();
 
   return (
-    <>
+    <div data-canvas-account-toolbar className="contents">
       <ChromePill>
         <DropdownMenu modal={false}>
           <ChromeTooltip label="更多" side="bottom">
@@ -235,39 +219,25 @@ export function TopRightBar({
               <Settings />
               画布设置
             </DropdownMenuItem>
-            <DropdownMenuItem onClick={onOpenShortcuts}>
-              <Keyboard />
-              快捷键
-              <DropdownMenuShortcut>?</DropdownMenuShortcut>
-            </DropdownMenuItem>
-            <DropdownMenuSeparator />
-            <DropdownMenuSub>
-              <DropdownMenuSubTrigger>
-                {theme === "light" ? <Sun /> : theme === "dark" ? <Moon /> : <Monitor />}
-                主题
-              </DropdownMenuSubTrigger>
-              <DropdownMenuSubContent className="w-40">
-                <DropdownMenuRadioGroup
-                  value={theme}
-                  onValueChange={(value) => updateSettings("theme", value as ThemeSetting)}
-                >
-                  {THEMES.map((item) => (
-                    <DropdownMenuRadioItem key={item.value} value={item.value}>
-                      <item.icon />
-                      {item.label}
-                    </DropdownMenuRadioItem>
-                  ))}
-                </DropdownMenuRadioGroup>
-              </DropdownMenuSubContent>
-            </DropdownMenuSub>
+            {onOpenShortcuts && (
+              <DropdownMenuItem onClick={onOpenShortcuts}>
+                <Keyboard />
+                快捷键
+                <DropdownMenuShortcut>?</DropdownMenuShortcut>
+              </DropdownMenuItem>
+            )}
           </DropdownMenuContent>
         </DropdownMenu>
       </ChromePill>
 
       {/* 积分和头像合在一个胶囊里，头像 32px，比原来的 40px 小一圈，不抢积分的视线（设计稿 6.15） */}
       <ChromePill>
-        <CreditsMenu />
-        <ChromeSeparator />
+        {showCredits && (
+          <>
+            <CreditsMenu personal />
+            <ChromeSeparator />
+          </>
+        )}
         <DropdownMenu modal={false}>
           <DropdownMenuTrigger
             render={<ChromeButton aria-label="账户" className="size-9 min-w-9 px-0" />}
@@ -304,6 +274,6 @@ export function TopRightBar({
           </DropdownMenuContent>
         </DropdownMenu>
       </ChromePill>
-    </>
+    </div>
   );
 }

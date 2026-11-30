@@ -1,10 +1,10 @@
-import { useContext, useEffect } from "react";
+import { useEffect } from "react";
 import { useReactFlow } from "@xyflow/react";
 import { canvasNotice } from "@/utils/pet/notice";
 
 import { useTask, useTasksStore } from "@/store/tasks";
 import type { CanvasNode, CanvasNodeData } from "@/types";
-import { CanvasGenerationContext } from "@/utils/canvas/canvas-id";
+import { useOptionalCanvasSession } from "@/components/canvas-workbench/canvas-session";
 import { applyVoiceResult, voiceTaskView, type VoiceTaskView } from "@/utils/characters/voice-task";
 import { reconcileTaskIds } from "@/utils/ws/task-events";
 
@@ -20,7 +20,7 @@ import { reconcileTaskIds } from "@/utils/ws/task-events";
  */
 export function useVoiceBackfill(id: string, data: CanvasNodeData): VoiceTaskView {
   const { updateNodeData } = useReactFlow<CanvasNode>();
-  const collaboration = useContext(CanvasGenerationContext);
+  const collaboration = useOptionalCanvasSession()?.generation?.epoch !== undefined;
   const taskId = data.voiceTaskId;
   const view = useTask(taskId);
   const state = voiceTaskView(taskId, view);

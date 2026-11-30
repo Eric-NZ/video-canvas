@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useEffect, useState } from "react";
 import { useReactFlow } from "@xyflow/react";
 import { History, LoaderCircle } from "lucide-react";
 
@@ -56,31 +56,30 @@ export type CanvasTaskRow = {
   timestamp: string;
   /** 会话授权展示的补充文本。 */
   detail?: string;
+  privateDetail?: string;
   /** 只在账户授权范围内提供的积分。 */
   credits?: number;
 };
 
-/** 工作台交给数据适配器的抽屉会话。 */
-export type TaskHistoryView = {
-  /** 抽屉当前是否打开。 */
-  open: boolean;
-  /** 成功定位后关闭抽屉。 */
-  onPicked: () => void;
+export type CanvasTasksAdapter = {
+  list: (signal?: AbortSignal) => Promise<CanvasTaskRow[]>;
+  canShowDetails: boolean;
+  refresh: (signal?: AbortSignal) => Promise<void>;
+  subscribe?: (signal: AbortSignal, onChange: (rows: CanvasTaskRow[]) => void) => () => void;
 };
-
-/** 保持工作台与任务请求和私有任务库解耦。 */
-export type CanvasTasksAdapter = (view: TaskHistoryView) => ReactNode;
 
 export function TaskHistoryList({
   rows,
   loading,
   retry,
   onPicked,
+  canShowDetails,
 }: {
   rows: CanvasTaskRow[];
   loading: boolean;
   retry?: () => void;
   onPicked: () => void;
+  canShowDetails: boolean;
 }) {
   const { getNode } = useReactFlow<CanvasNode, CanvasEdge>();
   const focusNode = useFocusNode();
@@ -140,6 +139,7 @@ export function TaskHistoryList({
                   {[
                     Number.isFinite(time.getTime()) ? timeFormat.format(time) : undefined,
                     row.detail,
+                    canShowDetails ? row.privateDetail : undefined,
                   ]
                     .filter(Boolean)
                     .join(" · ")}
@@ -149,7 +149,7 @@ export function TaskHistoryList({
                 <span className={cn("font-medium", status?.tone)}>
                   {status?.label ?? "未知状态"}
                 </span>
-                {row.credits !== undefined && (
+                {canShowDetails && row.credits !== undefined && (
                   <span className="text-muted-foreground font-mono tabular-nums">
                     {row.credits} 积分
                   </span>
@@ -172,6 +172,44 @@ export function CanvasTaskHistory({
   onOpenChange: (open: boolean) => void;
   adapter: CanvasTasksAdapter;
 }) {
+  const [result, setResult] = useState<{
+    adapter: CanvasTasksAdapter;
+    status: "loading" | "ready" | "failed";
+    rows: CanvasTaskRow[];
+  }>();
+  const [retryAdapter, setRetryAdapter] = useState<{ adapter: CanvasTasksAdapter }>();
+
+  useEffect(() => {
+    if (!open) return;
+    const controller = new AbortController();
+    let receivedUpdate = false;
+    setResult({ adapter, status: "loading", rows: [] });
+    const load = async () => {
+      try {
+        if (retryAdapter?.adapter === adapter) await adapter.refresh(controller.signal);
+        controller.signal.throwIfAborted();
+        const nextRows = await adapter.list(controller.signal);
+        if (controller.signal.aborted || receivedUpdate) return;
+        setResult({ adapter, status: "ready", rows: nextRows });
+      } catch {
+        if (!controller.signal.aborted && !receivedUpdate)
+          setResult({ adapter, status: "failed", rows: [] });
+      }
+    };
+    void load();
+    const unsubscribe = adapter.subscribe?.(controller.signal, (nextRows) => {
+      if (controller.signal.aborted) return;
+      receivedUpdate = true;
+      setResult({ adapter, status: "ready", rows: nextRows });
+    });
+    return () => {
+      controller.abort();
+      unsubscribe?.();
+    };
+  }, [adapter, open, retryAdapter]);
+
+  const visible = result?.adapter === adapter ? result : undefined;
+
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent side="left" className="w-96 gap-0 sm:max-w-96">
@@ -180,7 +218,13 @@ export function CanvasTaskHistory({
           <SheetDescription className="sr-only">这张画布上的生成记录</SheetDescription>
         </SheetHeader>
         <DialogSession open={open}>
-          {adapter({ open, onPicked: () => onOpenChange(false) })}
+          <TaskHistoryList
+            rows={visible?.rows ?? []}
+            loading={visible?.status === "loading" || (open && !visible)}
+            onPicked={() => onOpenChange(false)}
+            canShowDetails={adapter.canShowDetails}
+            retry={visible?.status === "failed" ? () => setRetryAdapter({ adapter }) : undefined}
+          />
         </DialogSession>
       </SheetContent>
     </Sheet>

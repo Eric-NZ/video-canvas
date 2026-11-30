@@ -145,10 +145,19 @@ async function openCanvas(identity, index) {
   }
   await evaluate(sessionId, `(() => {
     window.canvasMixedApplications = {};
+    window.canvasMixedLocalFrames = {};
+    window.canvasMixedLocalEdit = null;
     const observer = new MutationObserver(() => {
       for (const index of [0, 1, 2, 3]) {
         const title = document.querySelector('.react-flow__node[data-id="node-' + index + '"] [title="双击重命名"]')?.textContent;
         if (title?.startsWith('网页 ')) window.canvasMixedApplications[title] ??= Date.now();
+        const edit = window.canvasMixedLocalEdit;
+        if (index === ${index} && edit && title === edit.title) {
+          window.canvasMixedLocalEdit = null;
+          requestAnimationFrame(() => {
+            window.canvasMixedLocalFrames[edit.title] = performance.now() - edit.started;
+          });
+        }
       }
     });
     observer.observe(document.body, { childList: true, characterData: true, subtree: true });
@@ -168,7 +177,10 @@ async function renameNode(client) {
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, ${JSON.stringify(title)});
     input.dispatchEvent(new Event('input', { bubbles: true }));
   })()`);
-  await evaluate(sessionId, `document.querySelector(${input}).blur()`);
+  await evaluate(sessionId, `(() => {
+    window.canvasMixedLocalEdit = { title: ${JSON.stringify(title)}, started: performance.now() };
+    document.querySelector(${input}).blur();
+  })()`);
   await until(`网页 ${index + 1} 本地显示新名称`, () => evaluate(sessionId, `document.querySelector(${node})?.textContent.includes(${JSON.stringify(title)})`));
   client.edits += 1;
   return title;
@@ -223,6 +235,7 @@ try {
   let titles;
   const propagation = [];
   const remoteApplications = [];
+  const localFrames = [];
   while (Date.now() - started < fixture.durationMs) {
     const elapsed = Date.now() - started;
     const offlineWindow = !recovered && elapsed > fixture.durationMs / 3;
@@ -242,6 +255,9 @@ try {
       if (offlineWindow || droppedResponseWindow) return;
       propagation.push(Date.now() - begin);
       const applied = await evaluate(client.sessionId, `(${JSON.stringify(titles)}).map(title => window.canvasMixedApplications[title] ?? null)`);
+      const localFrame = await until(`网页 ${client.index + 1} 的改名绘制帧`, () =>
+        evaluate(client.sessionId, `window.canvasMixedLocalFrames[${JSON.stringify(titles[client.index])}] ?? null`));
+      localFrames.push(localFrame);
       applied.forEach((timestamp, index) => {
         const submitted = submissions.get(titles[index]);
         if (index !== client.index && submitted !== undefined && timestamp >= submitted) {
@@ -269,14 +285,19 @@ try {
   const p95 = (samples) => Math.round(samples.sort((left, right) => left - right)[Math.ceil(samples.length * 0.95) - 1]);
   if (remoteApplications.length < (fixture.durationMs > 60_000 ? 100 : 12)) throw new Error(`提交到接收端的延迟样本不足 ${remoteApplications.length}`);
   const remoteP95 = p95(remoteApplications);
+  const localP95 = p95(localFrames);
   console.log(`4 个真实 Chrome 页面各提交 ${clients.map((client) => client.edits).join("/")} 次改名并收敛，断网和已提交响应丢失后恢复`);
-  console.log(`网页改名到渲染 ${propagation.length} 个样本，P95 ${p95(propagation)} ms。提交到远端网页渲染 ${remoteApplications.length} 个样本，P95 ${remoteP95} ms`);
+  console.log(`本地改名提交到确认 DOM 更新后的下一帧 ${localFrames.length} 个样本，P95 ${localP95} ms`);
+  console.log(`改名操作组的网页收敛 ${propagation.length} 个样本，P95 ${p95(propagation)} ms。提交到远端网页渲染 ${remoteApplications.length} 个样本，P95 ${remoteP95} ms`);
   for (const [method, samples] of requestDurations) {
     console.log(`网页 ${method} 协作请求 ${samples.length} 个样本，P95 ${p95(samples)} ms，接收 ${requestBytes.get(method)} B`);
   }
   console.log(`各网页收到的版本通知 ${clients.map(({ sessionId }) => revisionSignals.get(sessionId) ?? 0).join("/")}，通知载荷合计 ${revisionBytes} B`);
   if (fixture.durationMs >= 30 * 60_000 && remoteP95 > 300) {
     throw new Error(`混合负载中提交到远端网页渲染 P95 ${remoteP95} ms，超过 300 ms 发布门槛`);
+  }
+  if (fixture.durationMs >= 30 * 60_000 && localP95 > 50) {
+    throw new Error(`混合负载中本地输入到下一帧 P95 ${localP95} ms，超过 50 ms 发布门槛`);
   }
 } finally {
   socket?.close();

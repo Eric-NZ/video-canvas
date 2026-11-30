@@ -103,13 +103,13 @@ function setup(over: Partial<OutpaintDeps> = {}) {
 describe("OutpaintRunner 成功路径", () => {
   test("协作扩图在合成图就绪后确认输入，并把任务状态交给服务端", async () => {
     const t = setup();
-    const confirmGeneration = async (id: string, model: string, input: Record<string, unknown>) => {
+    const prepare = async (id: string, model: string, input: Record<string, unknown>) => {
       expect([id, model]).toEqual(["n2", "img-1"]);
       expect(input.images).toEqual([77]);
       expect(t.data().params?.images).toEqual(["77"]);
-      return 12;
+      return { collaboration: { epoch: 2, revision: 12 } };
     };
-    await createOutpaintRunner(t.deps).start(job(), t.patch, { epoch: 2, confirmGeneration });
+    await createOutpaintRunner(t.deps).start(job(), t.patch, { prepare });
     expect(t.submits[0]?.collaboration).toEqual({ epoch: 2, revision: 12 });
     expect(t.data().taskId).toBeUndefined();
     expect(t.patches[0]?.status).toBe("running");
@@ -118,8 +118,7 @@ describe("OutpaintRunner 成功路径", () => {
   test("协作扩图在节点无法确认时保留素材，不提交模型任务", async () => {
     const t = setup();
     await createOutpaintRunner(t.deps).start(job(), t.patch, {
-      epoch: 2,
-      confirmGeneration: async () => null,
+      prepare: async () => null,
     });
     expect(t.submits).toHaveLength(0);
     expect(t.data()).toMatchObject({ status: "error", params: { images: ["77"] } });

@@ -309,8 +309,8 @@ func (h *Hub) Publish(ctx context.Context, channel string, msg Message) {
 		}
 		return
 	}
-	if msg.Type == TypeCanvasCommentChanged {
-		h.publishCanvasCommentNotice(ctx, channel, targets, b)
+	if msg.Type == TypeCanvasCommentChanged || msg.Type == TypeCanvasTasksChanged {
+		h.publishCanvasEditorNotice(ctx, channel, targets, b, msg.Type)
 		return
 	}
 	if msg.Type == TypeCanvasPresence || msg.Type == TypeCanvasAttendance {
@@ -322,12 +322,12 @@ func (h *Hub) Publish(ctx context.Context, channel string, msg Message) {
 	}
 }
 
-func (h *Hub) publishCanvasCommentNotice(ctx context.Context, channel string, targets []publishTarget, payload []byte) {
+func (h *Hub) publishCanvasEditorNotice(ctx context.Context, channel string, targets []publishTarget, payload []byte, kind string) {
 	if h.canvasBus == nil || h.canvasBus.editAccess == nil {
 		return
 	}
 	allowed := make(map[uint64]bool, len(targets))
-	key := transientKey{kind: TypeCanvasCommentChanged}
+	key := transientKey{kind: kind}
 	for _, target := range targets {
 		canEdit, checked := allowed[target.userID]
 		if !checked {

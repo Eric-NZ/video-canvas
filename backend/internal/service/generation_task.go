@@ -219,6 +219,11 @@ func (s *GenerationTaskService) initialCredits(ctx context.Context) (int, error)
 
 // publish 在事务提交之后向任务所属用户推送最新快照；is_test 任务不推送。
 func (s *GenerationTaskService) publish(ctx context.Context, t *model.GenerationTask) {
+	s.publishTaskUpdate(ctx, t, true)
+}
+
+// publishTaskUpdate 只在任务摘要状态变化时唤醒编辑成员，进度样本走原有通道。
+func (s *GenerationTaskService) publishTaskUpdate(ctx context.Context, t *model.GenerationTask, summaryChanged bool) {
 	if t == nil || t.IsTest {
 		return
 	}
@@ -230,6 +235,9 @@ func (s *GenerationTaskService) publish(ctx context.Context, t *model.Generation
 	})
 	if s.canvasBus != nil && t.CanvasProjectID != nil && t.CollaborationAppliedRevision > 0 {
 		s.canvasBus.Notice(ctx, ws.CanvasCollaborationNotice{CanvasID: idcodec.Encode(*t.CanvasProjectID), Epoch: t.CollaborationEpoch, Revision: t.CollaborationAppliedRevision})
+	}
+	if summaryChanged && s.canvasBus != nil && t.CanvasProjectID != nil && t.CollaborationEpoch > 0 {
+		s.canvasBus.Notice(ctx, ws.CanvasCollaborationNotice{CanvasID: idcodec.Encode(*t.CanvasProjectID), Epoch: t.CollaborationEpoch, TasksChanged: true})
 	}
 	s.publishCanvasGenerationProgress(ctx, t)
 	if s.observer != nil {

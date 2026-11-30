@@ -1,4 +1,4 @@
-import type { CanvasVersion } from "@/utils/canvas/collaboration-version";
+import type { CanvasGenerationAdapter } from "@/components/canvas-workbench/canvas-session";
 
 import { uploadAsset } from "@/api/asset";
 import type { AssetDto } from "@/api/asset/type";
@@ -57,15 +57,6 @@ export type PatchNode = (
   update: (data: CanvasNodeData) => Partial<CanvasNodeData>,
 ) => void;
 
-type OutpaintCollaboration = {
-  epoch: CanvasVersion;
-  confirmGeneration: (
-    id: string,
-    model: string,
-    input: Record<string, unknown>,
-  ) => Promise<CanvasVersion | null>;
-};
-
 const MB = 1024 * 1024;
 
 const defaultDeps: OutpaintDeps = {
@@ -100,7 +91,7 @@ export function createOutpaintRunner(deps: OutpaintDeps = defaultDeps) {
   const run = async (
     job: OutpaintJob,
     patch: PatchNode,
-    collaboration?: OutpaintCollaboration,
+    generation?: Pick<CanvasGenerationAdapter, "prepare">,
   ): Promise<void> => {
     const id = job.nodeId;
     running.add(id);
@@ -158,27 +149,25 @@ export function createOutpaintRunner(deps: OutpaintDeps = defaultDeps) {
       const built = buildTaskInput(job.caps, params, undefined, "i2i");
       const firstError = Object.values(built.errors)[0];
       if (firstError) return fail(firstError);
-      let items: CreateTaskItem[];
       try {
-        const revision = await collaboration?.confirmGeneration(id, job.modelKey, built.input);
-        if (collaboration && !revision) return fail("请先处理未同步的编辑，再发起扩图");
-        items = await deps.submit({
+        const prepared = generation ? await generation.prepare(id, job.modelKey, built.input) : {};
+        if (!prepared) return fail("请先处理未同步的编辑，再发起扩图");
+        const items = await deps.submit({
           kind: "image",
           model_id: job.modelKey,
           canvas_id: job.canvasId,
           node_id: id,
           input: built.input,
-          ...(collaboration && revision
-            ? { collaboration: { epoch: collaboration.epoch, revision } }
-            : {}),
+          ...prepared,
         });
+        const item = items.find((entry) => entry.node_id === id) ?? items[0];
+        if (!item?.task) return fail(describeSubmitError(item?.error ?? null).message);
+        const taskId = String(item.task.id);
+        if (!prepared.collaboration)
+          patch(id, (data) => buildSubmittedPatch("image", taskId, data));
       } catch (error) {
         return fail(describeSubmitError(error).message);
       }
-      const item = items.find((entry) => entry.node_id === id) ?? items[0];
-      if (!item?.task) return fail(describeSubmitError(item?.error ?? null).message);
-      const taskId = String(item.task.id);
-      if (!collaboration) patch(id, (data) => buildSubmittedPatch("image", taskId, data));
     } finally {
       running.delete(id);
     }
@@ -198,11 +187,11 @@ export function createOutpaintRunner(deps: OutpaintDeps = defaultDeps) {
     retry: async (
       id: string,
       patch: PatchNode,
-      collaboration?: OutpaintCollaboration,
+      generation?: Pick<CanvasGenerationAdapter, "prepare">,
     ): Promise<boolean> => {
       const job = jobs.get(id);
       if (!job || running.has(id)) return false;
-      await run(job, patch, collaboration);
+      await run(job, patch, generation);
       return true;
     },
     /** 这个节点正在合成 / 上传 / 提交：这段时间没有可以取消的任务 */

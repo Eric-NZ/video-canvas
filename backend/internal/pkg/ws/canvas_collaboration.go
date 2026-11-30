@@ -19,7 +19,9 @@ const (
 	// TypeCanvasProgress signals ephemeral progress for a canvas node.
 	TypeCanvasProgress = "canvas.generation_progress"
 	// TypeCanvasCommentChanged 提示编辑成员回放评论。
-	TypeCanvasCommentChanged  = "canvas.comment_changed"
+	TypeCanvasCommentChanged = "canvas.comment_changed"
+	// TypeCanvasTasksChanged 提示编辑成员重新读取任务摘要。
+	TypeCanvasTasksChanged    = "canvas.tasks_changed"
 	canvasCollaborationPrefix = "canvas-collaboration:"
 	canvasCollaborationTopic  = "video-canvas:collaboration:notice"
 	canvasPresenceTopic       = "video-canvas:collaboration:presence"
@@ -43,6 +45,7 @@ type CanvasCollaborationNotice struct {
 	Revision        uint64                    `json:"revision,omitempty"`
 	TransferPending bool                      `json:"transferPending,omitempty"`
 	CommentChanged  bool                      `json:"commentChanged,omitempty"`
+	TasksChanged    bool                      `json:"tasksChanged,omitempty"`
 	Progress        *CanvasGenerationProgress `json:"progress,omitempty"`
 }
 
@@ -130,7 +133,8 @@ func (bus *CanvasCollaborationBus) WithPresenceUsername(lookup func(context.Cont
 
 // Notice publishes a signal after a successful commit. Replay also handles any lost signals.
 func (bus *CanvasCollaborationBus) Notice(ctx context.Context, notice CanvasCollaborationNotice) bool {
-	if notice.Progress == nil && !notice.CommentChanged {
+	durable := notice.Progress == nil && !notice.CommentChanged && !notice.TasksChanged
+	if durable {
 		notice.EmittedAt = time.Now().UnixMilli()
 	}
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 150*time.Millisecond)
@@ -141,7 +145,7 @@ func (bus *CanvasCollaborationBus) Notice(ctx context.Context, notice CanvasColl
 			bus.acknowledgeNotice(ctx, notice)
 			return true
 		}
-		if notice.Progress == nil && !notice.CommentChanged {
+		if durable {
 			logger.Warn("协作通知推送失败，将重试已提交版本", zap.String("canvas_id", notice.CanvasID))
 		}
 		bus.deliver(ctx, notice)
@@ -188,6 +192,10 @@ func (bus *CanvasCollaborationBus) Run(ctx context.Context) {
 
 func (bus *CanvasCollaborationBus) deliver(ctx context.Context, notice CanvasCollaborationNotice) {
 	channel := CanvasCollaborationChannel(notice.CanvasID)
+	if notice.TasksChanged {
+		bus.hub.Publish(ctx, channel, Message{Type: TypeCanvasTasksChanged, Data: notice})
+		return
+	}
 	if notice.CommentChanged {
 		bus.hub.Publish(ctx, channel, Message{Type: TypeCanvasCommentChanged})
 		return

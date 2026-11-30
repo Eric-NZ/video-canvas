@@ -81,10 +81,11 @@ type UpdateCanvasProjectReq struct {
 
 // CanvasManagementReq 确认普通画布的标题变更或归档所依据的版本。
 type CanvasManagementReq struct {
-	Revision uint64 `json:"revision" binding:"required"`
-	Title    string `json:"title" binding:"omitempty,max=255"`
-	Archive  bool   `json:"archive"`
-	Preview  string `json:"preview" binding:"omitempty,len=64,hexadecimal"`
+	Revision uint64  `json:"revision" binding:"required"`
+	Epoch    *uint64 `json:"epoch,omitempty"`
+	Title    string  `json:"title" binding:"omitempty,max=255"`
+	Archive  bool    `json:"archive"`
+	Preview  string  `json:"preview" binding:"omitempty,len=64,hexadecimal"`
 }
 
 // CanvasArchivePreview 描述归档时将失去访问权限的成员范围。

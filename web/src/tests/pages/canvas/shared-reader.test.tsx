@@ -1,5 +1,6 @@
 import { expect, spyOn, test } from "bun:test";
 import { canvasSharing } from "@/api/drama/share";
+import { createReadOnlyGraphAdapter } from "@/components/canvas-editor/graph-adapter";
 import { useDirectorStore } from "@/store/director";
 import { installDom, installStaticMotionDom } from "@/tests/helpers/dom";
 import { createDefaultScene } from "@/utils/director/scene";
@@ -320,25 +321,51 @@ test("已打开的素材详情跟随作者保存的当前版本，保留查看�
 test("编辑器共享遇到保存失败时停在原画布", async () => {
   const dom = await installStaticMotionDom();
   const { MemoryRouter } = await import("react-router");
-  const { TopLeftBar } = await import("@/pages/canvas/chrome/top-left-bar");
+  const { CanvasMenu } = await import("@/components/canvas-workbench/canvas-menu");
+  const { useCanvasSharingExtension } = await import("@/pages/canvas/canvas-sharing-extension");
+  const { resolveCanvasActions } = await import("@/components/canvas-workbench/canvas-actions");
+  const { createPersonalCanvasSession } = await import("@/hooks/canvas-session-factories");
+  const { canvasMemberRequests } = await import("@/hooks/use-canvas-collaboration-adapters");
   const { TooltipProvider } = await import("@/components/ui/tooltip");
   let saves = 0;
-  let versionsRead = 0;
+  const graph = createReadOnlyGraphAdapter(
+    { nodes: [], edges: [], viewport: { x: 0, y: 0, zoom: 1 } },
+    1,
+  );
+  const session = createPersonalCanvasSession(
+    {
+      graphAdapter: { ...graph, policy: "local-only" },
+      title: "尚未保存",
+      saveStatus: "saving",
+      getVersion: graph.getVersion,
+      saveNow: async () => {
+        saves++;
+        return false;
+      },
+      rename: async () => false,
+      history: { canUndo: false, canRedo: false, undo: () => false, redo: () => false },
+    },
+    {
+      openTaskHistory: () => {},
+      members: canvasMemberRequests,
+      dispose: () => {},
+    },
+  );
+  function Menu() {
+    const sharing = useCanvasSharingExtension({ canvasId: "c1", session, transferred: () => {} });
+    const actions = resolveCanvasActions(session.state, sharing.actions ?? [], "menu");
+    return (
+      <>
+        <CanvasMenu actions={actions} />
+        {sharing.dialogs}
+      </>
+    );
+  }
   try {
     const view = await dom.mount(
       <MemoryRouter>
         <TooltipProvider>
-          <TopLeftBar
-            canvasId="c1"
-            title="尚未保存"
-            onRename={() => {}}
-            saveStatus="error"
-            onSaveNow={async () => {
-              saves++;
-              return false;
-            }}
-            getVersion={() => ++versionsRead}
-          />
+          <Menu />
         </TooltipProvider>
       </MemoryRouter>,
     );
@@ -354,7 +381,7 @@ test("编辑器共享遇到保存失败时停在原画布", async () => {
     expect(share).toBeDefined();
     await dom.click(share);
     expect(saves).toBe(1);
-    expect(versionsRead).toBe(0);
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
     await view.unmount();
     await dom.flush(20);
   } finally {
@@ -458,6 +485,8 @@ test("查看者打开和刷新只读画布只读取共享投影，撤权后清�
     });
     expect(view.container.textContent).toContain("你已失去这张画布的访问权限");
     expect(view.container.textContent).not.toContain("共享画布样例");
+    expect(view.container.querySelector('[data-canvas-session-ended="revoked"]')).not.toBeNull();
+    expect(view.container.querySelector("[data-canvas-workbench]")).toBeNull();
     await view.unmount();
     expect(get.mock.calls.map(([url]) => url)).toEqual(Array(3).fill("/canvas/c1/reader"));
     for (const write of writes) expect(write).not.toHaveBeenCalled();
@@ -854,7 +883,7 @@ test("不刷新会停止自动检查并保留当前画布，仍可手动刷新",
   }
 });
 
-test("退出共享先说明权限变化，取消保留画布，确认成功后返回共享列表", async () => {
+test("退出共享支持取消、失败重试及防重入，成功后返回共享列表", async () => {
   const dom = await installStaticMotionDom();
   const { MemoryRouter, Routes, Route, useLocation } = await import("react-router");
   const { default: Reader } = await import("@/pages/canvas/shared-reader");
@@ -865,7 +894,9 @@ test("退出共享先说明权限变化，取消保留画布，确认成功后�
     payload_json: { nodes: [], edges: [] },
   });
   const pending = Promise.withResolvers<Awaited<ReturnType<typeof canvasSharing.remove>>>();
-  const remove = spyOn(canvasSharing, "remove").mockReturnValue(pending.promise);
+  const remove = spyOn(canvasSharing, "remove")
+    .mockRejectedValueOnce(new ApiError("服务暂不可用", "HTTP_503", 503))
+    .mockReturnValue(pending.promise);
   function SharedListLocation() {
     return <output>{useLocation().search}</output>;
   }
@@ -899,10 +930,15 @@ test("退出共享先说明权限变化，取消保留画布，确认成功后�
       );
       expect(confirm?.textContent).toBe("确认退出共享");
       await dom.click(confirm);
-      expect(remove.mock.calls).toEqual([["c1", "me"]]);
+      expect(remove.mock.calls).toEqual([["c1", "me", true]]);
+      expect(document.querySelector('[role="alertdialog"] [role="alert"]')?.textContent).toContain(
+        "退出共享失败",
+      );
+      expect(confirm?.disabled).toBe(false);
+      await dom.click(confirm);
       expect(confirm?.disabled).toBe(true);
       await dom.click(confirm);
-      expect(remove).toHaveBeenCalledTimes(1);
+      expect(remove).toHaveBeenCalledTimes(2);
       expect(view.container.textContent).toContain("朋友的画布");
 
       await dom.act(async () => pending.resolve(undefined));

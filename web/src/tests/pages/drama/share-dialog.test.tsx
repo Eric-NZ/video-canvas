@@ -2,6 +2,8 @@ import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
 
 import service from "@/utils/requests/service";
 import { canvasSharing, dramaSharing } from "@/api/drama/share";
+import { createCanvasSharingAdapter } from "@/hooks/canvas-session-factories";
+import { canvasMemberRequests } from "@/hooks/use-canvas-collaboration-adapters";
 import { PendingDeliveries } from "@/pages/home/canvas-list/pending-deliveries";
 import type { DialogHost as DialogHostType } from "@/components/dialog-host";
 import type { DramaShareDialog as DramaShareDialogType } from "@/pages/drama/share-dialog";
@@ -113,7 +115,7 @@ test("画布转移先核对接收账号，确认后才交付已保存版本", as
       openDialog(DramaShareDialog, {
         id: "c1",
         title: "画布",
-        revision: 7,
+        canvasAdapter: createCanvasSharingAdapter("c1", canvasMemberRequests, 7),
         transferred: () => {
           transferred = true;
         },
@@ -152,7 +154,7 @@ test("协作邀请默认仅查看，可选择编辑，已有成员可降级", as
       openDialog(DramaShareDialog, {
         id: "c1",
         title: "协作画布",
-        collaborationRevision: async () => 7,
+        canvasAdapter: createCanvasSharingAdapter("c1", canvasMemberRequests, async () => 7),
         transferred: () => {},
       });
     });
@@ -208,7 +210,11 @@ test("协作转移固定核对时的版本，确认期间的新提交不能被�
       openDialog(DramaShareDialog, {
         id: "c1",
         title: "协作画布",
-        collaborationRevision: async () => currentVersion,
+        canvasAdapter: createCanvasSharingAdapter(
+          "c1",
+          canvasMemberRequests,
+          async () => currentVersion,
+        ),
         transferred: () => {},
       });
     });
@@ -224,6 +230,24 @@ test("协作转移固定核对时的版本，确认期间的新提交不能被�
   } finally {
     await mounted.unmount();
     members.mockRestore();
+    submit.mockRestore();
+  }
+});
+
+test("协作副本在确认当前版本后交付，同步失败时不发送副本", async () => {
+  const submit = spyOn(canvasSharing, "submit").mockResolvedValue(undefined);
+  let version: number | undefined;
+  const adapter = createCanvasSharingAdapter("c1", canvasMemberRequests, async () => {
+    if (version === undefined) throw new Error("仍有未同步的编辑");
+    return version;
+  });
+  try {
+    await expect(adapter.submit("copy", "viewer@example.test")).rejects.toThrow("仍有未同步的编辑");
+    expect(submit).not.toHaveBeenCalled();
+    version = 11;
+    await adapter.submit("copy", "viewer@example.test");
+    expect(submit).toHaveBeenCalledWith("c1", "copy", "viewer@example.test", 11);
+  } finally {
     submit.mockRestore();
   }
 });

@@ -133,12 +133,16 @@ func TestCanvasCollaborationManagementHTTP(t *testing.T) {
 		return reply.Body.Bytes()
 	}
 	rename := fmt.Sprintf(`{"revision":%d,"title":"正式分镜"}`, project.Revision)
+	staleRename := fmt.Sprintf(`{"epoch":%d,"revision":%d,"title":"旧会话名称"}`, project.CollaborationEpoch+1, project.Revision)
 	send(http.MethodPost, "/management", `{"title":"漏传版本"}`, owner, http.StatusBadRequest, `"code":10001`)
 	send(http.MethodPost, "/management", rename, editor, http.StatusNotFound, `"code":30001`)
+	send(http.MethodPost, "/management", staleRename, owner, http.StatusConflict, `"code":30018`)
 	send(http.MethodPost, "/management", rename, owner, http.StatusOK, `"title":"正式分镜"`)
 	send(http.MethodPost, "/management", rename, owner, http.StatusConflict, `"code":30002`)
+	currentRename := fmt.Sprintf(`{"epoch":%d,"revision":%d,"title":"当前会话名称"}`, project.CollaborationEpoch, project.Revision+1)
+	send(http.MethodPost, "/management", currentRename, owner, http.StatusOK, `"title":"当前会话名称"`)
 	query := fmt.Sprintf("/collaboration/events?epoch=%d&after=%d", project.CollaborationEpoch, project.Revision)
-	send(http.MethodGet, query, "", editor, http.StatusOK, `"title":"正式分镜"`)
+	send(http.MethodGet, query, "", editor, http.StatusOK, `"title":"当前会话名称"`)
 	send(http.MethodGet, "/management", "", editor, http.StatusNotFound, `"code":30001`)
 	previewReply := send(http.MethodGet, "/management", "", owner, http.StatusOK, `"editors":1`)
 	var envelope struct {
@@ -147,7 +151,12 @@ func TestCanvasCollaborationManagementHTTP(t *testing.T) {
 	if err := json.Unmarshal(previewReply, &envelope); err != nil {
 		t.Fatal(err)
 	}
-	archive := fmt.Sprintf(`{"revision":%d,"archive":true,"preview":%q}`, envelope.Data.Revision, envelope.Data.Preview)
+	archive := fmt.Sprintf(`{"epoch":%d,"revision":%d,"archive":true,"preview":%q}`, project.CollaborationEpoch, envelope.Data.Revision, envelope.Data.Preview)
+	receipt := "/management?archive_receipt=" + envelope.Data.Preview
+	send(http.MethodGet, receipt, "", owner, http.StatusOK, `"archived":false`)
+	send(http.MethodGet, "/management?archive_receipt=bad", "", owner, http.StatusBadRequest, `"code":10001`)
 	send(http.MethodPost, "/management", archive, owner, http.StatusOK, `"archived":true`)
+	send(http.MethodGet, receipt, "", owner, http.StatusOK, `"archived":true`)
+	send(http.MethodGet, receipt, "", editor, http.StatusOK, `"archived":false`)
 	send(http.MethodGet, query, "", editor, http.StatusNotFound, `"code":30001`)
 }

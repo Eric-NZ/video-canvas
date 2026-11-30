@@ -281,6 +281,12 @@ func (s *CanvasCollaborationService) ArchivePreview(ctx context.Context, user, c
 	return preview, collaborationError(err)
 }
 
+// ArchiveReceipt 返回当前用户指定归档确认的结果，仅用于回执丢失后的对账。
+func (s *CanvasCollaborationService) ArchiveReceipt(ctx context.Context, user, canvas uint64, preview string) (bool, error) {
+	archived, err := s.repo.ArchiveReceipt(ctx, user, canvas, preview)
+	return archived, collaborationError(err)
+}
+
 // Replay returns a page of authorized events after the client's last confirmed version.
 func (s *CanvasCollaborationService) Replay(ctx context.Context, user, id, epoch, after uint64, limit int) (*repository.CanvasCollaborationReplay, error) {
 	result, err := s.repo.Replay(ctx, user, id, epoch, after, limit)

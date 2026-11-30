@@ -1,11 +1,12 @@
-import { useCallback, useContext, useRef, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { useReactFlow } from "@xyflow/react";
 import { toast } from "sonner";
 
 import { REMOTE_KIND_OF_NODE } from "@/constants/canvas";
 import { useTasksStore } from "@/store/tasks";
 import type { CanvasEdge, CanvasNode, CanvasNodeData } from "@/types";
-import { CanvasGenerationContext, useCurrentCanvasId } from "@/utils/canvas/canvas-id";
+import { useCurrentCanvasId } from "@/utils/canvas/canvas-id";
+import { useCanvasGeneration } from "./canvas-generation-adapter";
 import { releaseObjectUrl } from "@/utils/canvas/media";
 import { cancelTasks, submitCanvasTasks } from "@/utils/tasks/gateway";
 import { cancelableCanvasNodeTaskIds } from "@/utils/tasks/status";
@@ -36,13 +37,13 @@ export type TaskGeneration = ReturnType<typeof useTaskGeneration>;
 export function useTaskGeneration(nodeId: string, nodeKind: TaskNodeKind, collaborative = true) {
   const { updateNodeData } = useReactFlow<CanvasNode, CanvasEdge>();
   const canvasId = useCurrentCanvasId();
-  const collaboration = useContext(CanvasGenerationContext);
+  const generation = useCanvasGeneration();
+  const collaboration = generation.epoch !== undefined;
   const kind = REMOTE_KIND_OF_NODE[nodeKind];
-  const generationBlocked =
-    collaboration && (!collaboration.canGenerate || !collaborative)
-      ? collaboration.canGenerate
-        ? "此节点暂不支持协作生成"
-        : "请联系画布所有者授权生成"
+  const generationBlocked = !generation.canGenerate
+    ? "请联系画布所有者授权生成"
+    : collaboration && !collaborative
+      ? "此节点暂不支持协作生成"
       : null;
   const [submitting, setSubmitting] = useState(false);
   const [cancelling, setCancelling] = useState(false);
@@ -72,8 +73,8 @@ export function useTaskGeneration(nodeId: string, nodeKind: TaskNodeKind, collab
       try {
         if (generationBlocked)
           return { ok: false, error: { kind: "unknown", message: generationBlocked } };
-        const revision = await collaboration?.confirmGeneration(nodeId, args.modelKey, args.input);
-        if (collaboration && (revision === null || revision === undefined))
+        const prepared = await generation.prepare(nodeId, args.modelKey, args.input);
+        if (!prepared)
           return {
             ok: false,
             error: { kind: "unknown", message: "请先处理未同步的编辑，再发起生成" },
@@ -86,11 +87,7 @@ export function useTaskGeneration(nodeId: string, nodeKind: TaskNodeKind, collab
           node_id: nodeId,
           node_ids: Array.from({ length: count }, () => nodeId),
           input: args.input,
-          ...(collaboration && revision !== null && revision !== undefined
-            ? {
-                collaboration: { epoch: collaboration.epoch, revision },
-              }
-            : {}),
+          ...prepared,
         });
         for (const item of items) {
           if (
@@ -113,7 +110,7 @@ export function useTaskGeneration(nodeId: string, nodeKind: TaskNodeKind, collab
             error: failures[0] ?? { kind: "unknown", message: "提交失败，请稍后重试" },
           };
         }
-        if (!collaboration) {
+        if (!prepared.collaboration) {
           releaseObjectUrl(args.currentSrc);
           updateNodeData(nodeId, (node) => ({
             ...buildSubmittedPatch(nodeKind, taskIds, node.data),
@@ -134,7 +131,7 @@ export function useTaskGeneration(nodeId: string, nodeKind: TaskNodeKind, collab
         setSubmitting(false);
       }
     },
-    [canvasId, collaboration, generationBlocked, nodeId, nodeKind, updateNodeData],
+    [canvasId, generation, generationBlocked, nodeId, nodeKind, updateNodeData],
   );
 
   /** 取消任务；传多个（节点的全部进行中任务）时逐个取消 */

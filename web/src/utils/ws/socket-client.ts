@@ -87,6 +87,14 @@ export function parseServerMessage(raw: unknown): ServerMessage | null {
     case "subscribed":
     case "unsubscribed":
       return typeof channel === "string" ? (msg as ServerMessage) : null;
+    case "canvas.tasks_changed":
+      return typeof channel === "string" &&
+        typeof data === "object" &&
+        data !== null &&
+        typeof (data as { canvasId?: unknown }).canvasId === "string" &&
+        isPositiveCanvasVersion((data as { epoch?: unknown }).epoch)
+        ? (msg as ServerMessage)
+        : null;
     case "canvas.collaboration":
       return typeof channel === "string" &&
         typeof data === "object" &&

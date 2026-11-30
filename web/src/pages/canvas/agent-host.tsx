@@ -1,4 +1,7 @@
-import type { CanvasVersion } from "@/utils/canvas/collaboration-version";
+import {
+  hasCanvasCapability,
+  useCanvasSession,
+} from "@/components/canvas-workbench/canvas-session";
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import { useReactFlow } from "@xyflow/react";
@@ -45,30 +48,27 @@ export function useAgentHost(): AgentHost {
 export function AgentHostProvider({
   canvasId,
   children,
-  collaboration,
-  enabled = true,
 }: {
   canvasId: string;
   children: ReactNode;
-  collaboration?: { epoch: CanvasVersion; flush: () => Promise<boolean> };
-  enabled?: boolean;
 }) {
+  const session = useCanvasSession();
+  const enabled =
+    !session.state.ended && !!session.agent && hasCanvasCapability(session, "open-agent");
   const { getViewport } = useReactFlow();
   const [open, setOpen] = useState(false);
-  const [opened, setOpened] = useState(false);
-  const load = enabled && (!collaboration || opened);
-  const models = useAgentModels(load);
+  const models = useAgentModels(enabled);
   const ctl = useAgentController({
     canvasId,
     models: models ?? [],
     getViewport,
-    collaboration,
-    enabled: load,
+    prepareSend: session.agent?.prepare,
+    enabled,
   });
   const toggle = useCallback(() => {
-    setOpened(true);
+    if (!enabled || (!open && models?.length === 0)) return;
     setOpen((current) => !current);
-  }, []);
+  }, [enabled, models, open]);
   useEffect(() => {
     if (!enabled) return;
     const onKey = (event: KeyboardEvent) => {
@@ -81,7 +81,7 @@ export function AgentHostProvider({
     return () => window.removeEventListener("keydown", onKey);
   }, [enabled, toggle]);
   const value = useMemo(
-    () => ({ models, open: enabled && open, toggle, ctl }),
+    () => ({ models, open: enabled && open && models?.length !== 0, toggle, ctl }),
     [ctl, enabled, models, open, toggle],
   );
   return <AgentHostContext.Provider value={value}>{children}</AgentHostContext.Provider>;
