@@ -1,3 +1,4 @@
+import type { EditorTimeline } from "@/components/timeline-editor/types";
 import type { HandleType, Node, Position, XYPosition } from "@xyflow/react";
 
 import type { AnimatedSvgEdge, MediaType, NodeMediaType, NodeStatus } from "@/components/canvas";
@@ -77,6 +78,8 @@ export type CanvasNodeData = {
   character?: NodeCharacter;
   /** 分镜表节点的镜头，只有 kind 为 storyboard 时才有；镜号按行序现算，不存 */
   storyboard?: NodeStoryboard;
+  /** 剪辑节点独立保存的多轨时间线 */
+  timeline?: EditorTimeline;
   /** @deprecated 旧版角色卡节点引用的全局角色卡 ID。角色卡已改为画布内嵌，打开画布时由 normalizeLegacyCharacters 规整掉，不再写回 */
   characterId?: string;
   /** @deprecated 旧版角色卡节点缓存的名称和主图，同上，规整时只取名字 */

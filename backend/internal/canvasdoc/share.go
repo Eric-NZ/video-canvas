@@ -78,7 +78,7 @@ func projectNode(value any, mediaURL func(string) string) error {
 		keepFields(pos, "x y")
 	}
 	data, _ := node["data"].(map[string]any)
-	if kind, _ := data["kind"].(string); kind != "" && !slices.Contains([]string{"script", "image", "video", "audio", "director", "character", "storyboard"}, kind) {
+	if kind, _ := data["kind"].(string); kind != "" && !slices.Contains([]string{"script", "image", "video", "audio", "director", "character", "storyboard", "cut"}, kind) {
 		return ErrInvalid
 	}
 	if data == nil {
@@ -91,7 +91,7 @@ func projectNode(value any, mediaURL func(string) string) error {
 	if err := checkParamReferences(data); err != nil {
 		return err
 	}
-	keepFields(data, "mediaAspect frameAspect outpaintFrom kind label color labelColor prompt text model status assetId src mediaType uploaded fileName params paramAssets character storyboard scene outputs activeOutputId")
+	keepFields(data, "mediaAspect frameAspect outpaintFrom kind label color labelColor prompt text model status assetId src mediaType uploaded fileName params paramAssets character storyboard timeline scene outputs activeOutputId")
 	if data["status"] == "running" {
 		data["status"] = "idle"
 	}
