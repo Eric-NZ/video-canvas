@@ -68,6 +68,7 @@ import type { VideoNodeView } from "@/utils/tasks/node-view";
 import { VersionBadge } from "@/components/canvas/version-badge";
 import { showVersionBadge } from "@/utils/canvas/versions";
 import { useSharedCanvas } from "@/utils/canvas/read-only";
+import { segmentVideoPreview } from "@/utils/drama/segment-video";
 import { deriveVideoNodeView } from "@/utils/tasks/node-view";
 
 import { useRegisterNodeActions } from "./node-actions";
@@ -530,12 +531,12 @@ const MEDIA_HANDLES: NodeCardHandle[] = [
   { type: "source", position: Position.Right },
 ];
 
-function SharedMediaTaskNode({ data, kind }: MediaNodeProps & { kind: MediaTaskKind }) {
+function SharedMediaTaskNode({ id, data, kind }: MediaNodeProps & { kind: MediaTaskKind }) {
   const meta = NODE_META.get(kind);
   const Icon = meta?.icon;
   const Placeholder = meta?.placeholderIcon;
   const mediaType = data.mediaType ?? kind;
-  const view = deriveVideoNodeView(data, undefined, 0);
+  const view = deriveVideoNodeView(segmentVideoPreview(id, data), undefined, 0);
   const measured = useMediaAspect(view.phase === "done" ? view.src : null, mediaType);
   const aspect = resolveNodeAspect({
     mediaType,

@@ -137,6 +137,8 @@ export type NodeCharacter = {
  * 其余未知字段（如别名）原样保留，改集数时不能丢。
  */
 export type NodeDrama = {
+  /** 片场视频绑定的片段及其乐观锁版本，用于切换采用。 */
+  video?: { segmentId: string; revision: number };
   /** 资产类型；文本 / 图片 / 视频 / 音频这类普通节点可以没有 */
   type?: "character" | "scene" | "prop";
   /** 资产名，合并与 @ 候选用 */
@@ -150,6 +152,8 @@ export type NodeDrama = {
 
 /** 节点的一版生成产物 */
 export type NodeOutput = {
+  /** 采用片场版本时提交的对外任务 ID。 */
+  segmentTaskId?: string;
   /** 版本 id，取素材 id，同一素材不会重复入列 */
   id: string;
   src: string;

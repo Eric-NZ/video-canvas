@@ -124,6 +124,7 @@ func (s *GenerationTaskService) createOne(ctx context.Context, task *model.Gener
 		task.CanvasProjectID = &canvasID
 	}
 	task.AgentRunID = req.AgentRunID
+	task.EditorPrompt = req.EditorPrompt
 	queueWait, err := s.queueMaxWait(ctx)
 	if err != nil {
 		return nil, err

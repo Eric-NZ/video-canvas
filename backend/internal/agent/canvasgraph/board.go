@@ -1,6 +1,9 @@
 package canvasgraph
 
-import "math"
+import (
+	"math"
+	"strings"
+)
 
 // 故事板（宫格分镜图）是短剧画布上的图片节点：data.drama.board 记着它属于哪个片段。
 // 片场里点生成时由后端写节点并绑定生成任务，任务结束后后端把结果写回节点；
@@ -433,7 +436,7 @@ func boardPosition(g *Graph, episodeNo, seq int) Point {
 	right := -boardAreaGap
 	top := math.Inf(1)
 	for _, n := range g.Nodes {
-		if IsBoardNode(n) {
+		if IsBoardNode(n) || strings.HasPrefix(n.ID(), "video_") {
 			continue
 		}
 		width := num(n["width"])
