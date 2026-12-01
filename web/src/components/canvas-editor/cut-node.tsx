@@ -62,6 +62,7 @@ function CutSaveState() {
     loading: "加载中",
     error: "保存失败 · 重试",
     conflict: "存在冲突",
+    ended: "会话已结束",
   };
   return (
     <button

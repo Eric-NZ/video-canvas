@@ -7,13 +7,14 @@ import { Frame, LayoutGrid, Loader2, type LucideIcon } from "lucide-react";
 import type { CanvasGraphDto } from "@/api/canvas/type";
 import { listSegments } from "@/api/drama";
 import { confirm } from "@/components/admin-ui/confirm-dialog";
-import { CanvasEditor } from "@/components/canvas-editor/canvas-editor";
+import { CanvasEditor, type CanvasEditorProps } from "@/components/canvas-editor/canvas-editor";
+import { usePersonalGraphAdapter } from "@/hooks/use-personal-graph-adapter";
 import type { CanvasEditorCommands } from "@/components/canvas-editor/editor-api";
 import { Button } from "@/components/ui/button";
 import { useCanvasLock } from "@/hooks/use-canvas-lock";
 import { useCanvasOpening } from "@/hooks/use-canvas-opening";
 import { cn } from "@/lib/utils";
-import { buildAddNodeItems } from "@/pages/canvas/chrome/add-node-items";
+import { buildAddNodeItems } from "@/components/canvas-workbench/add-node-items";
 import type { CanvasNode, CanvasNodeData, FlowNode, NodeDrama, NodeKind } from "@/types";
 import { defaultDramaForNew, type AssetType, type EpisodeFilter } from "@/utils/drama/assets";
 import { isBoardNode } from "@/utils/drama/board";
@@ -141,7 +142,7 @@ export function DramaCanvas({
   return (
     <OpenScriptDocument.Provider value={shared || readOnly ? null : setScriptDoc}>
       <ReactFlowProvider>
-        <CanvasEditor
+        <DramaAssetEditor
           key={`${canvasId}:${current.canvas.version}:${mountSeq}`}
           canvas={current.canvas}
           recovery={current.recovery}
@@ -169,6 +170,18 @@ export function DramaCanvas({
       )}
     </OpenScriptDocument.Provider>
   );
+}
+
+function DramaAssetEditor({
+  readOnly,
+  onSaved,
+  ...props
+}: Omit<CanvasEditorProps, "graphAdapter"> & {
+  readOnly: boolean;
+  onSaved?: (graph: CanvasGraphDto) => void;
+}) {
+  const graphAdapter = usePersonalGraphAdapter(props.canvas, readOnly, onSaved);
+  return <CanvasEditor {...props} graphAdapter={graphAdapter} />;
 }
 
 /** 「列表 ⇄ 画布」切换：资产管理和片场共用；第一项的名字和图标不同，资产管理是四方格「列表」，片场是场记板「片场」 */

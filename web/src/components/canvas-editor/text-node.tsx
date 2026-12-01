@@ -1,4 +1,4 @@
-import { useCallback, useContext, useState } from "react";
+import { useCallback, useContext, useRef, useState } from "react";
 import { Position, useReactFlow } from "@xyflow/react";
 
 import { NodeCard, NodeTextBody, type NodeCardHandle } from "@/components/canvas";
@@ -10,6 +10,7 @@ import { useCanvasReadOnly, useSharedCanvas } from "@/utils/canvas/read-only";
 
 import { boundScriptDocument, OpenScriptDocument } from "@/utils/drama/script-document";
 import { NodeOverlays, NodeOverlaysPresence } from "./node-overlays";
+import { useNodeExtensions } from "./extensions";
 import { useDragSelected } from "./overlay-gate";
 import { useMultiSelected } from "./selection-toolbar";
 import { ScriptDocumentSections } from "./script-document-sections";
@@ -44,21 +45,31 @@ export function TextCanvasNode({
   const [editing, setEditing] = useState(false);
   const binding = boundScriptDocument(id, data);
   const openDocument = useContext(OpenScriptDocument);
-  const openEditor = () => {
-    if (binding && openDocument) openDocument(binding);
-    else setEditing(true);
-  };
-
+  const { beginTextEdit } = useNodeExtensions();
+  const confirmOrigin = useRef<((confirmed: string) => void) | undefined>(undefined);
   /** 生成中锁定：弹窗只能看，免得和即将回填的结果打架 */
   const readOnly = useCanvasReadOnly();
   const shared = useSharedCanvas();
   const editable = !binding && !readOnly && status !== "running";
+  const openEditor = useCallback(() => {
+    if (binding && openDocument) {
+      openDocument(binding);
+      return;
+    }
+    confirmOrigin.current = editable
+      ? beginTextEdit?.(id, "data.text", data.text ?? "")
+      : undefined;
+    setEditing(true);
+  }, [beginTextEdit, binding, data.text, editable, id, openDocument]);
 
   /** 弹窗关闭时写回正文：正文就是下游引用到的那份 */
   const onTextChange = useCallback(
     (draft: string) => {
       const patch = textEditPatch(data, draft);
-      if (patch) updateNodeData(id, patch);
+      if (patch) {
+        confirmOrigin.current?.(draft);
+        updateNodeData(id, patch);
+      }
     },
     [data, id, updateNodeData],
   );

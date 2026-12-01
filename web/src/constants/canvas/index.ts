@@ -61,8 +61,8 @@ export const BACKGROUND_VARIANTS: Record<Exclude<CanvasBackground, "none">, Back
  */
 export const BACKGROUND_DOT_SIZE = 2;
 
-/** 缩放低于这个值就不画点阵：点距太小，点会挨成一片灰 */
-export const BACKGROUND_DOT_MIN_ZOOM = 0.5;
+/** 点阵的最小屏幕点距（像素），缩小时逐级抽稀以免点阵糊成一片。 */
+export const BACKGROUND_DOT_MIN_GAP = 10;
 
 /** 演示用的出图耗时，同时交给 GridReveal 当进度爬升的预估时长 */
 export const IMAGE_ESTIMATED_DURATION = 3200;
