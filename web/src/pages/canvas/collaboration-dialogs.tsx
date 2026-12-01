@@ -1,10 +1,11 @@
+import { useEffect, useMemo, useState } from "react";
 import {
   Dialog,
   DialogContent,
   DialogDescription,
   DialogHeader,
   DialogTitle,
-} from "@/components/admin-ui/dialog";
+} from "@/components/ui/dialog";
 import { DialogSession } from "@/components/dialog-session";
 import { Button } from "@/components/ui/button";
 import {
@@ -49,6 +50,21 @@ export function CollaborationDialogs({
   const { comments, history, mode, conflicts } = session;
   const surface = session.collaboration;
   const undoResult = conflicts?.undoResult ?? null;
+  const conflictDrafts = useMemo(
+    () =>
+      conflicts?.drafts.filter((edit) => edit.expired || edit.rejected || edit.conflict?.length) ??
+      [],
+    [conflicts?.drafts],
+  );
+  const conflictDialogOpen = conflictsOpen && conflictDrafts.length > 0;
+  /** 最后一笔移出列表后，保留正文直到关闭动画结束。 */
+  const [lastConflictDrafts, setLastConflictDrafts] = useState(conflictDrafts);
+  if (conflictDialogOpen && lastConflictDrafts !== conflictDrafts) {
+    setLastConflictDrafts(conflictDrafts);
+  }
+  useEffect(() => {
+    if (conflictsOpen && !conflictDialogOpen) setConflictsOpen(false);
+  }, [conflictDialogOpen, conflictsOpen, setConflictsOpen]);
   if (!surface) return null;
   return (
     <>
@@ -65,7 +81,7 @@ export function CollaborationDialogs({
       )}
       <Dialog open={historyOpen} onOpenChange={setHistoryOpen}>
         <DialogContent
-          surface="glass"
+          variant="chrome"
           className="flex max-h-[min(88svh,720px)] flex-col gap-0 overflow-hidden p-0 sm:max-w-2xl"
         >
           <DialogHeader className="border-chrome-border shrink-0 border-b px-6 py-5 pr-14">
@@ -96,19 +112,24 @@ export function CollaborationDialogs({
           if (!open) setCommentNode(null);
         }}
       >
-        <DialogContent surface="glass">
-          <DialogHeader>
+        <DialogContent
+          variant="chrome"
+          className="flex max-h-[min(88svh,680px)] flex-col sm:max-w-lg"
+        >
+          <DialogHeader className="shrink-0 pr-8">
             <DialogTitle>节点评论</DialogTitle>
             <DialogDescription>向协作成员交接这个节点。</DialogDescription>
           </DialogHeader>
           {commentNode && comments && (
-            <CanvasCommentThread
-              key={commentNode}
-              canvasId={surface.canvasId}
-              nodeId={commentNode}
-              epoch={surface.epoch}
-              adapter={comments}
-            />
+            <div className="min-h-0 overflow-y-auto">
+              <CanvasCommentThread
+                key={commentNode}
+                canvasId={surface.canvasId}
+                nodeId={commentNode}
+                epoch={surface.epoch}
+                adapter={comments}
+              />
+            </div>
           )}
         </DialogContent>
       </Dialog>
@@ -118,8 +139,11 @@ export function CollaborationDialogs({
           if (!open) conflicts?.dismissUndo();
         }}
       >
-        <DialogContent surface="glass">
-          <DialogHeader>
+        <DialogContent
+          variant="chrome"
+          className="flex max-h-[min(88svh,680px)] flex-col sm:max-w-lg"
+        >
+          <DialogHeader className="shrink-0 pr-8">
             <DialogTitle>{undoResult?.redo ? "个人重做" : "个人撤销"}</DialogTitle>
             <DialogDescription>
               {undoResult?.redo
@@ -132,7 +156,7 @@ export function CollaborationDialogs({
             </DialogDescription>
           </DialogHeader>
           {undoResult?.undoes && (
-            <div className="max-h-52 space-y-2 overflow-auto text-sm">
+            <div className="min-h-0 space-y-2 overflow-y-auto text-sm">
               {undoResult.changes?.flatMap((change) =>
                 (change.action
                   ? [change.action === "create" ? "恢复对象" : "删除对象"]
@@ -152,21 +176,23 @@ export function CollaborationDialogs({
           )}
         </DialogContent>
       </Dialog>
-      <Dialog open={conflictsOpen} onOpenChange={setConflictsOpen}>
-        <DialogContent surface="glass">
-          <DialogHeader>
+      <Dialog open={conflictDialogOpen} onOpenChange={setConflictsOpen}>
+        <DialogContent
+          variant="chrome"
+          className="flex max-h-[min(88svh,680px)] flex-col sm:max-w-lg"
+        >
+          <DialogHeader className="shrink-0 pr-8">
             <DialogTitle>处理协作冲突</DialogTitle>
             <DialogDescription>
               比较编辑起点、最新内容和你的草稿，再选择如何处理。
             </DialogDescription>
           </DialogHeader>
-          <div className="max-h-[55vh] space-y-3 overflow-auto">
-            {conflicts?.drafts
-              .filter((edit) => edit.expired || edit.rejected || edit.conflict?.length)
-              .map(({ batch, conflict, expired, rejected, origins }) => (
+          <div className="min-h-0 space-y-3 overflow-y-auto p-px pr-2">
+            {(conflictDialogOpen ? conflictDrafts : lastConflictDrafts).map(
+              ({ batch, conflict, expired, rejected, origins }) => (
                 <section
                   key={batch.opId}
-                  className="border-border grid gap-2 rounded-xl border p-3 text-sm"
+                  className="bg-chrome-hover ring-chrome-border grid gap-3 rounded-lg p-3 text-sm ring-1"
                 >
                   {rejected && <p>服务端未接受这笔草稿，{batch.changes.length} 项改动均未保存。</p>}
                   {expired && !rejected && (
@@ -187,6 +213,7 @@ export function CollaborationDialogs({
                             variant="ghost"
                             size="sm"
                             className="w-fit"
+                            disabled={!conflictDialogOpen}
                             onClick={() => {
                               setConflictsOpen(false);
                               surface.locateNode(item.id);
@@ -204,15 +231,23 @@ export function CollaborationDialogs({
                     );
                   })}
                   <div className="flex flex-wrap gap-2">
-                    <Button variant="outline" onClick={() => conflicts.resolve(batch.opId, false)}>
+                    <Button
+                      variant="outline"
+                      disabled={!conflictDialogOpen}
+                      onClick={() => conflicts?.resolve(batch.opId, false)}
+                    >
                       保留最新内容
                     </Button>
-                    <Button onClick={() => conflicts.resolve(batch.opId, true)}>
+                    <Button
+                      disabled={!conflictDialogOpen}
+                      onClick={() => conflicts?.resolve(batch.opId, true)}
+                    >
                       应用我的草稿
                     </Button>
                   </div>
                 </section>
-              ))}
+              ),
+            )}
           </div>
         </DialogContent>
       </Dialog>

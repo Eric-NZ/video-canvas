@@ -30,6 +30,7 @@ test("画布归档先保存并确认影响范围，范围变化后需要重新�
     await dom.act(async () => finishSaving(true));
     const dialog = () => document.querySelector('[role="alertdialog"]');
     const confirm = () => dom.click(document.querySelector('[data-slot="alert-dialog-action"]'));
+    expect(dialog()?.classList.contains("bg-chrome")).toBe(true);
     expect(dialog()?.textContent).toContain("2 位编辑者、1 位查看者");
     expect(dialog()?.textContent).toContain("失去访问权限");
     expect(post).not.toHaveBeenCalled();
@@ -78,6 +79,9 @@ test("关闭协作显示成员影响，确认过期后重新预览并再次确�
     />,
   );
   try {
+    expect(document.querySelector('[role="alertdialog"]')?.classList.contains("bg-chrome")).toBe(
+      true,
+    );
     expect(document.querySelector('[role="alertdialog"]')?.textContent).toContain("2 位编辑者");
     expect(put).not.toHaveBeenCalled();
     const confirm = () => dom.click(document.querySelector('[data-slot="alert-dialog-action"]'));
@@ -120,6 +124,9 @@ test("编辑者必须确认才能退出协作，失败后可以重试", async ()
     const trigger = view.container.querySelector("button");
     expect(trigger?.textContent).toBe("退出协作");
     await dom.click(trigger);
+    expect(document.querySelector('[role="alertdialog"]')?.classList.contains("bg-chrome")).toBe(
+      true,
+    );
     expect(document.querySelector('[role="alertdialog"]')?.textContent).toContain(
       "未同步的本地草稿会清除",
     );

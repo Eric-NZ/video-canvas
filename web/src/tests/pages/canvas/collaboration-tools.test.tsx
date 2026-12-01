@@ -512,7 +512,7 @@ test.each([
         window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })),
       );
       if (showCredits) {
-        expect(credits?.textContent).toContain("我的积分");
+        expect(credits?.textContent).not.toContain("我的积分");
         expect(credits?.querySelector('[title="实时进度已连接"]')).toBeNull();
         await dom.click(credits?.querySelector('button[aria-label^="我的积分"]'));
         expect(document.body.textContent).toContain("总余额");
@@ -530,6 +530,7 @@ test.each([
         [...settingsDialog().querySelectorAll("button")].find(
           (item) => item.textContent?.trim() === label,
         );
+      expect(settingsDialog().classList.contains("bg-chrome")).toBe(true);
       expect(settingsDialog().textContent).toContain("画布设置");
       expect(settingsDialog().textContent?.includes("模型设置")).toBe(showCredits);
       await dom.click(settingsButton("通用设置"));
@@ -576,6 +577,7 @@ test.each([
       const dialog = [...document.querySelectorAll('[role="dialog"]')].find((item) =>
         item.textContent?.includes("快捷键"),
       );
+      expect(dialog?.classList.contains("bg-chrome")).toBe(true);
       expect(dialog?.textContent).toContain("快捷键");
       expect(dialog?.textContent?.includes("发送生成")).toBe(showCredits);
       expect(dialog?.textContent?.includes("撤销 / 重做")).toBe(role !== "viewer");

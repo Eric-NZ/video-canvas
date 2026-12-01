@@ -100,6 +100,7 @@ describe("任务历史侧栏", () => {
         [...m.container.querySelectorAll("button")].find((b) => b.textContent === "收起"),
       );
       const popup = body.querySelector('[data-slot="sheet-content"]');
+      expect(popup?.classList.contains("bg-chrome")).toBe(true);
       expect(popup?.hasAttribute("data-ending-style")).toBe(true);
       expect(popup?.textContent).toContain("这张画布还没有生成过内容");
       await m.unmount();

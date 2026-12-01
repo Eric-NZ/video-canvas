@@ -8,7 +8,10 @@ import { CanvasTaskHistory, type CanvasTasksAdapter } from "./task-history";
 
 export type CanvasTaskHistoryState = ComponentProps<typeof CanvasTaskHistory>;
 export type CanvasSettingsState = ComponentProps<typeof SettingsDialog>;
-export type CanvasExportProgress = Omit<ComponentProps<typeof TransferProgressDialog>, "kind">;
+export type CanvasExportProgress = Omit<
+  ComponentProps<typeof TransferProgressDialog>,
+  "kind" | "chrome"
+>;
 
 export function useCanvasTaskHistory(adapter: CanvasTasksAdapter) {
   const [open, onOpenChange] = useState(false);
@@ -50,7 +53,7 @@ export function CanvasDialogHost({
       {shortcuts && <ShortcutsDialog {...shortcuts} />}
       {taskHistory && <CanvasTaskHistory {...taskHistory} />}
       {settings && <SettingsDialog {...settings} />}
-      {exportProgress && <TransferProgressDialog kind="export" {...exportProgress} />}
+      {exportProgress && <TransferProgressDialog kind="export" chrome {...exportProgress} />}
       {archive && <CanvasArchiveDialog {...archive} />}
       {children}
     </>

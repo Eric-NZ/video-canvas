@@ -11,7 +11,7 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
+} from "@/components/admin-ui/alert-dialog";
 import { ApiError } from "@/utils/requests/request";
 
 export function CanvasModeDialog({
@@ -85,7 +85,7 @@ export function CanvasModeDialog({
 
   return (
     <AlertDialog open={open} onOpenChange={(next) => !next && !busy && close()}>
-      <AlertDialogContent>
+      <AlertDialogContent surface="glass" className="rounded-2xl [corner-shape:squircle]">
         <AlertDialogHeader>
           <AlertDialogTitle>{active ? "开启实时协作？" : "关闭这张画布的协作？"}</AlertDialogTitle>
           <AlertDialogDescription>

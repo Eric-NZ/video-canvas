@@ -6,11 +6,15 @@ import (
 	"strconv"
 	"strings"
 
+	"video-canvas/internal/agent/canvasgraph"
 	"video-canvas/internal/pkg/idcodec"
 )
 
+const collaborationTimelineField = "data.timeline"
+
 var collaborationStructuredKinds = map[string]string{
 	"data.character": "character", "data.scene": "director", "data.storyboard": "storyboard",
+	collaborationTimelineField:    canvasgraph.KindCut,
 	collaborationManualReferences: "",
 }
 
@@ -90,6 +94,12 @@ func validCollaborationStructured(field string, raw json.RawMessage) bool {
 		return false
 	}
 	return visitCollaborationReferences(field, value, func(ref collaborationObject, address, kind string) error {
+		if field == collaborationTimelineField {
+			if collaborationReferenceID(ref) == 0 {
+				return ErrCanvasCollaborationInvalidBatch
+			}
+			return nil
+		}
 		keys := "assetId"
 		if address == "src" && kind == "audio" {
 			keys += " mode origin name"
@@ -107,6 +117,8 @@ func validCollaborationStructured(field string, raw json.RawMessage) bool {
 // validCollaborationStructuredShape 只接受编辑器定义的创作节点数据结构。
 func validCollaborationStructuredShape(field string, value collaborationObject) bool {
 	switch field {
+	case collaborationTimelineField:
+		return validCollaborationTimeline(value)
 	case collaborationManualReferences:
 		return collaborationObjectFields(value, "", "", "", "images videos audios")
 	case "data.character":
@@ -151,6 +163,8 @@ func collaborationReferenceID(ref collaborationObject) uint64 {
 // visitCollaborationReferences 按当前节点数据契约遍历嵌套媒体引用。
 func visitCollaborationReferences(field string, value collaborationObject, visit collaborationReference) error {
 	switch field {
+	case collaborationTimelineField:
+		return visitCollaborationTimelineReferences(value, visit)
 	case collaborationManualReferences:
 		return visitManualCollaborationReferences(value, visit)
 	case "data.character":

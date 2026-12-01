@@ -87,11 +87,11 @@ export function SettingsDialog({
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       {/* 内容区自己排版，所以把 DialogContent 默认的内边距和栅格让出来 */}
-      <DialogContent className="gap-0 overflow-hidden p-0 sm:max-w-4xl">
+      <DialogContent variant="chrome" className="gap-0 overflow-hidden p-0 sm:max-w-4xl">
         <div className="flex h-[min(34rem,80dvh)] min-h-0 flex-col sm:flex-row">
           <nav
             aria-label="设置分类"
-            className="bg-muted/40 flex shrink-0 flex-wrap gap-1 border-b p-2 pr-10 sm:w-48 sm:flex-col sm:gap-2 sm:border-r sm:border-b-0 sm:p-3"
+            className="bg-chrome-hover border-chrome-border flex shrink-0 flex-wrap gap-1 border-b p-2 pr-10 sm:w-48 sm:flex-col sm:gap-2 sm:border-r sm:border-b-0 sm:p-3"
           >
             {sections.map((item) => {
               const selected = item.value === active.value;
@@ -103,7 +103,7 @@ export function SettingsDialog({
                   aria-pressed={selected}
                   className={cn(
                     "text-muted-foreground h-9 justify-start gap-2 rounded-lg px-2 text-sm font-medium sm:h-11 sm:px-3",
-                    selected && "bg-background text-foreground shadow-sm",
+                    selected && "bg-chrome-hover ring-chrome-border text-foreground ring-1",
                   )}
                   onClick={() => setSection(item.value)}
                 >

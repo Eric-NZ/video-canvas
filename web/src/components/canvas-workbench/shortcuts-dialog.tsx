@@ -36,8 +36,11 @@ export function ShortcutsDialog({
   );
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="flex max-h-[min(88svh,620px)] flex-col sm:max-w-md">
-        <DialogHeader>
+      <DialogContent
+        variant="chrome"
+        className="flex max-h-[min(88svh,620px)] flex-col sm:max-w-md"
+      >
+        <DialogHeader className="shrink-0 pr-8">
           <DialogTitle>快捷键</DialogTitle>
         </DialogHeader>
         <dl className="grid min-h-0 grid-cols-[minmax(0,1fr)_minmax(0,auto)] items-center gap-x-3 gap-y-2.5 overflow-y-auto text-sm sm:gap-x-6">
@@ -45,7 +48,9 @@ export function ShortcutsDialog({
             <div key={label} className="contents">
               <dt className="text-muted-foreground">{label}</dt>
               <dd>
-                <kbd className="bg-muted rounded-md px-2 py-0.5 font-mono text-xs">{keys}</kbd>
+                <kbd className="bg-chrome-hover rounded-md px-2 py-0.5 font-mono text-xs">
+                  {keys}
+                </kbd>
               </dd>
             </div>
           ))}

@@ -85,6 +85,7 @@ export class CanvasCollaborationSession {
   private pendingUndo: { opId: string; createdAt: number; redo?: boolean } | null = null;
   private generationReceipts = new WeakMap<PendingEdit, CanvasVersion>();
   private localPreviews = new WeakMap<PendingEdit, CollaborationChange[]>();
+  private localCreations = new Map<string, CanvasVersion>();
   private optimisticCache: CanvasGraphDto | null = null;
   private optimisticCacheVersion = 0;
   private optimisticCacheBuiltVersion = -1;
@@ -213,6 +214,7 @@ export class CanvasCollaborationSession {
 
   clear(key: string) {
     this.pending = [];
+    this.localCreations.clear();
     this.finishUndo();
     this.invalidateOptimistic();
     this.store(key);
@@ -270,10 +272,15 @@ export class CanvasCollaborationSession {
           );
           const gesture = gestures?.get(change.id);
           if (gesture && !gesture.active && change.fields?.position) {
+            /** 新建节点可以在创建确认前被拖动，松手时要包含自己的创建版本。 */
+            const revision = maxCanvasVersion(
+              gesture.revision,
+              this.localCreations.get(change.id) ?? 0,
+            );
             change.fieldBases = {
               ...change.fieldBases,
-              position: gesture.revision,
-              ...(change.fields.parentId !== undefined ? { parentId: gesture.revision } : {}),
+              position: revision,
+              ...(change.fields.parentId !== undefined ? { parentId: revision } : {}),
             };
             values.position = gesture.position;
           }
@@ -346,6 +353,19 @@ export class CanvasCollaborationSession {
       result.revision === nextCanvasVersion(this.revision) &&
       (source === "replay" || result.changes?.length)
     ) {
+      const local = this.pending.find((edit) => edit.batch.opId === result.opId);
+      for (const change of result.changes ?? []) {
+        if (change.kind === "edge" || !change.action) continue;
+        this.localCreations.delete(change.id);
+        if (
+          change.action === "create" &&
+          local?.batch.changes.some(
+            (requested) => requested.action === "create" && sameRecord(requested, change),
+          )
+        ) {
+          this.localCreations.set(change.id, result.revision);
+        }
+      }
       this.confirmed = applyCollaborationChanges(this.confirmed, result.changes ?? []);
       this.revision = result.revision;
       this.invalidateOptimistic();
@@ -357,6 +377,7 @@ export class CanvasCollaborationSession {
 
   replace(revision: CanvasVersion, graph: CanvasGraphDto) {
     if (compareCanvasVersions(revision, this.revision) < 0) return;
+    this.localCreations.clear();
     this.revision = revision;
     this.confirmed = { ...graph, viewport: this.confirmed.viewport };
     this.invalidateOptimistic();

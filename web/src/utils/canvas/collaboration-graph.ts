@@ -45,6 +45,7 @@ const structuredFields = {
   character: "data.character",
   director: "data.scene",
   storyboard: "data.storyboard",
+  cut: "data.timeline",
 } as const;
 type GraphNode = CanvasGraphDto["nodes"][number];
 type GraphEdge = CanvasGraphDto["edges"][number];
@@ -84,7 +85,7 @@ export function collaborationPreviewChanges(
     const node = local.get(change.id);
     if (node?.type !== "canvas" || change.kind !== "node") return change;
     const field = structuredField(node);
-    const key = field?.slice(5) as "character" | "storyboard" | "scene" | undefined;
+    const key = field?.slice(5) as "character" | "storyboard" | "scene" | "timeline" | undefined;
     const preview: Record<string, unknown> = {};
     if (key && field && (change.action === "create" || change.fields?.[field] !== undefined))
       preview[field] = node.data[key];

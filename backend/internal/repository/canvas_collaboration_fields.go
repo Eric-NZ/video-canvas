@@ -122,7 +122,7 @@ func validCollaborationField(kind, name string, value json.RawMessage) bool {
 		return kind == "node" && validCollaborationText(value, 255)
 	case "data.params":
 		return kind == "node" && validCollaborationParams(value)
-	case "data.character", "data.scene", "data.storyboard", collaborationManualReferences:
+	case "data.character", "data.scene", "data.storyboard", collaborationTimelineField, collaborationManualReferences:
 		return kind == "node" && validCollaborationStructured(name, value)
 	case collaborationAssetField:
 		return kind == "node" && collaborationAssetID(value) != 0

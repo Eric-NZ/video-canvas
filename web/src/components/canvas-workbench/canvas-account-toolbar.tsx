@@ -93,7 +93,6 @@ function CreditsFace({ showPendingDot, personal }: { showPendingDot: boolean; pe
         />
       )}
       <Sparkle className="fill-credit text-credit size-4.5!" strokeWidth={0} />
-      {personal && <span className="font-sans text-xs font-medium">我的积分</span>}
       {credits ? (
         <NumberFlow
           value={credits.available}

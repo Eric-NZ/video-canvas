@@ -11,6 +11,56 @@ import (
 	"video-canvas/internal/repository"
 )
 
+func TestCanvasCollaborationCutTimeline(t *testing.T) {
+	db, repo, owner, editor, _, project := newCollaborationFixture(t)
+	ctx := t.Context()
+	if err := db.AutoMigrate(&model.Asset{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := repository.NewCanvasShareRepository(db).GrantRole(ctx, owner, project.ID, editor, model.CanvasRoleEditor); err != nil {
+		t.Fatal(err)
+	}
+	asset := model.Asset{UserID: owner, Kind: "video", StorageKey: "owner/clip.mp4"}
+	if err := db.Create(&asset).Error; err != nil {
+		t.Fatal(err)
+	}
+	commit := func(actor, base uint64, op string, change repository.CanvasCollaborationChange) (*repository.CanvasCollaborationCommit, error) {
+		change.Kind, change.ID = "node", "cut-1"
+		return repo.Commit(ctx, actor, project.ID, repository.CanvasCollaborationBatch{Epoch: project.CollaborationEpoch,
+			BaseRevision: base, OpID: op, Changes: []repository.CanvasCollaborationChange{change}})
+	}
+	created, err := commit(editor, project.Revision, "create-cut", repository.CanvasCollaborationChange{Action: "create",
+		Value: json.RawMessage(`{"position":{"x":0,"y":0},"data":{"kind":"cut","label":"剪辑"}}`)})
+	if err != nil || len(created.Changes) != 1 {
+		t.Fatalf("编辑成员应能添加剪辑节点: %+v, %v", created, err)
+	}
+	clip := fmt.Sprintf(`{"id":"c1","type":"video","ref":null,"startMs":0,"inMs":0,"outMs":1500,"muted":false,"volume":100,"fadeInMs":0,"fadeOutMs":0,"overlay":null,"text":null,"host":{"assetId":"%d","label":"片段","durationMs":2500}}`, asset.ID)
+	setTimeline := func(clip string) repository.CanvasCollaborationChange {
+		return repository.CanvasCollaborationChange{Fields: map[string]json.RawMessage{"data.timeline": json.RawMessage(`{"tracks":[{"id":"main","kind":"main","role":null,"name":"主轨","muted":false,"hidden":false,"locked":false,"clips":[` + clip + `]}]}`)}}
+	}
+	spoofed := strings.Replace(clip, `"host":{`, `"host":{"src":"/files/forged",`, 1)
+	if _, err := commit(owner, created.Revision, "forged-cut", setTimeline(spoofed)); !errors.Is(err, repository.ErrCanvasCollaborationInvalidBatch) {
+		t.Fatalf("剪辑不能指定自定义媒体地址: %v", err)
+	}
+	updated, err := commit(owner, created.Revision, "edit-cut", setTimeline(clip))
+	if err != nil || len(updated.Changes) != 1 {
+		t.Fatalf("时间线应被保存: %+v, %v", updated, err)
+	}
+	replay, err := repo.Replay(ctx, editor, project.ID, project.CollaborationEpoch, created.Revision, 10)
+	if err != nil || len(replay.Events) != 1 || !strings.Contains(string(replay.Events[0].Changes[0].Fields["data.timeline"]), "/api/v1/canvas-media/") {
+		t.Fatalf("成员应收到包含授权媒体地址的时间线: %+v, %v", replay, err)
+	}
+	shorter := strings.Replace(clip, `"outMs":1500`, `"outMs":1200`, 1)
+	updated, err = commit(editor, updated.Revision, "trim-cut", setTimeline(shorter))
+	if err != nil || len(updated.Changes) != 1 {
+		t.Fatalf("成员应能剪短仅由时间线引用的素材: %+v, %v", updated, err)
+	}
+	personal, err := repo.SetActive(ctx, owner, project.ID, updated.Revision, false)
+	if err != nil || personal.ID != project.ID || !strings.Contains(string(personal.PayloadJSON), `"outMs":1200`) {
+		t.Fatalf("保存的剪辑应回到同一张个人画布: %+v, %v", personal, err)
+	}
+}
+
 func TestCanvasCollaborationManualReferences(t *testing.T) {
 	db, repo, owner, editor, _, project := newCollaborationFixture(t)
 	ctx := t.Context()

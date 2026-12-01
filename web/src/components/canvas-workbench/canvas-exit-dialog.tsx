@@ -9,7 +9,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
   AlertDialogTrigger,
-} from "@/components/ui/alert-dialog";
+} from "@/components/admin-ui/alert-dialog";
 
 const exitCopy = {
   collaboration: {
@@ -71,7 +71,7 @@ export function CanvasExitDialog({
       }}
     >
       {trigger && <AlertDialogTrigger render={trigger} />}
-      <AlertDialogContent>
+      <AlertDialogContent surface="glass" className="rounded-2xl [corner-shape:squircle]">
         <AlertDialogHeader>
           <AlertDialogTitle>{copy.title}</AlertDialogTitle>
           <AlertDialogDescription>{copy.description}</AlertDialogDescription>

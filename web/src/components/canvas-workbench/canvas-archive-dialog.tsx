@@ -9,7 +9,7 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
+} from "@/components/admin-ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { ApiError } from "@/utils/requests/request";
 import type { CanvasArchiveAdapter, CanvasSessionCommands } from "./canvas-session";
@@ -86,7 +86,7 @@ export function CanvasArchiveDialog({
 
   return (
     <AlertDialog open={open} onOpenChange={(next) => !next && !busy && close()}>
-      <AlertDialogContent>
+      <AlertDialogContent surface="glass" className="rounded-2xl [corner-shape:squircle]">
         <AlertDialogHeader>
           <AlertDialogTitle>归档这张画布？</AlertDialogTitle>
           <AlertDialogDescription>

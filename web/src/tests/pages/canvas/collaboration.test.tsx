@@ -3,6 +3,7 @@ import { useEffect } from "react";
 
 import type { CollaborationBatch, CollaborationResult } from "@/api/canvas/collaboration";
 import type { CanvasGraphDto } from "@/api/canvas/type";
+import { emptyTimeline, textClip } from "@/components/timeline-editor/model";
 import { useCanvasCollaboration } from "@/hooks/use-canvas-collaboration";
 import { installDom } from "@/tests/helpers/dom";
 import { ApiError } from "@/utils/requests/request";
@@ -12,6 +13,7 @@ import { dispatchCanvasRoomMessage } from "@/utils/ws/canvas-room";
 import {
   applyCollaborationChanges,
   collaborationFieldValue,
+  collaborationPreviewChanges,
   diffCollaborationGraph,
 } from "@/utils/canvas/collaboration-graph";
 import {
@@ -1245,6 +1247,44 @@ describe("画布协作增量", () => {
     expect(session.conflicts[0]?.origins?.first?.position).toEqual({ x: 0, y: 0 });
   });
 
+  test.each([false, true])(
+    "新建确认后松手从创建版本提交，保留远端移动冲突（远端移动 %s）",
+    (remoteMove) => {
+      const initial = graph();
+      const session = new CanvasCollaborationSession(1, 8, initial);
+      const position = { x: 5, y: 6 };
+      const creation = {
+        kind: "node" as const,
+        id: "cut-1",
+        action: "create" as const,
+        value: { position, data: { kind: "cut", label: "剪辑" } },
+      };
+      session.capture(initial, applyCollaborationChanges(initial, [creation]));
+      const created = session.next()!;
+      const gesture = new Map([["cut-1", { revision: 8, position, active: false }]]);
+      session.apply({ epoch: 1, opId: created.opId, revision: 9, changes: [creation] });
+      if (remoteMove) {
+        session.apply({
+          epoch: 1,
+          opId: "",
+          revision: 10,
+          changes: [{ kind: "node", id: "cut-1", fields: { position: { x: 7, y: 8 } } }],
+        });
+      }
+      const before = session.optimistic;
+      session.capture(
+        before,
+        applyCollaborationChanges(before, [
+          { kind: "node", id: "cut-1", fields: { position: { x: 11, y: 12 } } },
+        ]),
+        gesture,
+      );
+      const batch = session.next()!;
+      expect(batch.changes[0].fieldBases?.position).toBe(9);
+      expect(batch.baseRevision).toBe(remoteMove ? 10 : 9);
+    },
+  );
+
   test("冲突草稿不阻止同一节点的独立位置修改", () => {
     const session = new CanvasCollaborationSession(1, 8, graph());
     const before = session.optimistic;
@@ -1292,6 +1332,40 @@ describe("画布协作增量", () => {
       params: { prompt: "新提示词", count: 2 },
     });
   });
+  test("协作剪辑发送时间线和素材 ID，本地保留预览地址", () => {
+    const before = graph();
+    const timeline = emptyTimeline();
+    const clip = {
+      ...textClip(0),
+      type: "video" as const,
+      text: null,
+      host: { assetId: "42", src: "/files/private.mp4", label: "片段", durationMs: 3000 },
+    };
+    timeline.tracks.find((track) => track.kind === "main")!.clips.push(clip);
+    const node: CanvasGraphDto["nodes"][number] = {
+      id: "cut-1",
+      type: "canvas",
+      position: { x: 4, y: 5 },
+      data: { kind: "cut", label: "剪辑", timeline },
+    };
+    const draft = { ...before, nodes: [...before.nodes, node] };
+    const changes = diffCollaborationGraph(before, draft);
+    expect(changes).toHaveLength(1);
+    expect(JSON.stringify(changes)).toContain('"assetId":"42"');
+    expect(JSON.stringify(changes)).not.toContain("/files/private.mp4");
+    const preview = collaborationPreviewChanges(changes, new Map([[node.id, node]]));
+    expect(JSON.stringify(preview)).toContain("/files/private.mp4");
+
+    const edited = structuredClone(draft);
+    const cut = edited.nodes.at(-1)!;
+    if (cut.type !== "canvas") throw new Error("需要剪辑节点");
+    cut.data.timeline!.tracks.find((track) => track.kind === "main")!.clips[0].outMs = 1200;
+    const update = diffCollaborationGraph(draft, edited);
+    expect(Object.keys(update[0].fields!)).toEqual(["data.timeline"]);
+    expect(JSON.stringify(update)).toContain('"outMs":1200');
+    expect(JSON.stringify(update)).not.toContain("/files/private.mp4");
+  });
+
   test("只发送改动的字段，保留远端独立变更、本地视角和未改节点引用", () => {
     const confirmed = graph();
     const draft = structuredClone(confirmed);

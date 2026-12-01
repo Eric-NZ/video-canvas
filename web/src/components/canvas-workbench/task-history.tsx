@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { useReactFlow } from "@xyflow/react";
 import { History, LoaderCircle } from "lucide-react";
 
+import { GLASS_POPUP } from "@/components/admin-ui/glass";
 import { useFocusNode } from "@/components/canvas-editor/use-focus-node";
 import { DialogSession } from "@/components/dialog-session";
 import { Button } from "@/components/ui/button";
@@ -212,7 +213,10 @@ export function CanvasTaskHistory({
 
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
-      <SheetContent side="left" className="w-96 gap-0 sm:max-w-96">
+      <SheetContent
+        side="left"
+        className={cn(GLASS_POPUP, "border-chrome-border w-96 gap-0 sm:max-w-96")}
+      >
         <SheetHeader>
           <SheetTitle>任务历史</SheetTitle>
           <SheetDescription className="sr-only">这张画布上的生成记录</SheetDescription>

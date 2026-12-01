@@ -8,6 +8,7 @@ import (
 	"gorm.io/datatypes"
 	"gorm.io/gorm"
 
+	"video-canvas/internal/agent/canvasgraph"
 	"video-canvas/internal/model"
 )
 
@@ -63,7 +64,7 @@ func validCollaborationCreation(kind string, body map[string]json.RawMessage) bo
 
 func validCollaborationCreationData(kind string, data map[string]json.RawMessage) bool {
 	nodeKind := collaborationString(data["kind"])
-	if kind == "node" && !slices.Contains([]string{"script", "image", "video", "audio", "character", "director", "storyboard"}, nodeKind) {
+	if kind == "node" && !slices.Contains([]string{"script", "image", "video", "audio", "character", "director", "storyboard", canvasgraph.KindCut}, nodeKind) {
 		return false
 	}
 	for key, value := range data {
