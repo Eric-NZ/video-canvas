@@ -1,6 +1,10 @@
 import { Plus } from "lucide-react";
 
-import { ADD_NODE_MENU_CONTENT_CLASS, AddNodeMenuBody } from "@/components/canvas/add-node-menu";
+import {
+  ADD_NODE_COLLISION,
+  ADD_NODE_MENU_CONTENT_CLASS,
+  AddNodeMenuBody,
+} from "@/components/canvas/add-node-menu";
 import { ChromeButton, ChromeTooltip } from "@/components/canvas/chrome/chrome";
 import {
   DropdownMenu,
@@ -49,6 +53,9 @@ export function AddNodeButton({
       <DropdownMenuContent
         side={side}
         align="start"
+        sticky
+        collisionPadding={8}
+        collisionAvoidance={ADD_NODE_COLLISION}
         sideOffset={14}
         className={ADD_NODE_MENU_CONTENT_CLASS}
       >

@@ -107,7 +107,7 @@ func TestRunAdoptsRenamedMigrationRecord(t *testing.T) {
 	content := "ALTER TABLE users ADD COLUMN collaboration INT"
 	fsys := files(map[string]string{
 		"0001_baseline.sql":             baselineSQL,
-		"0059_canvas_collaboration.sql": content,
+		"0060_canvas_collaboration.sql": content,
 	})
 	if err := run(t, db, opts(files(map[string]string{"0001_baseline.sql": baselineSQL}))); err != nil {
 		t.Fatal(err)
@@ -129,18 +129,41 @@ func TestRunAdoptsRenamedMigrationRecord(t *testing.T) {
 	}
 }
 
+func TestRunAdoptsPreviousCollaborationMigrationNumber(t *testing.T) {
+	db := connect(t, newSchema(t))
+	content := "ALTER TABLE users ADD COLUMN collaboration INT"
+	before := files(map[string]string{
+		"0001_baseline.sql":             baselineSQL,
+		"0059_canvas_collaboration.sql": content,
+	})
+	if err := run(t, db, opts(before)); err != nil {
+		t.Fatal(err)
+	}
+	after := files(map[string]string{
+		"0001_baseline.sql":                    baselineSQL,
+		"0059_segment_video_editor_prompt.sql": "ALTER TABLE users ADD COLUMN editor_prompt TEXT",
+		"0060_canvas_collaboration.sql":        content,
+	})
+	if err := run(t, db, opts(after)); err != nil {
+		t.Fatalf("已执行的协作迁移应被认领，片场迁移应继续执行：%v", err)
+	}
+	if !hasColumn(t, db, "users", "collaboration") || !hasColumn(t, db, "users", "editor_prompt") {
+		t.Fatal("协作和片场的字段都应存在")
+	}
+}
+
 func TestRunRejectsRenamedMigrationRecordCollision(t *testing.T) {
 	db := connect(t, newSchema(t))
 	content := "ALTER TABLE users ADD COLUMN collaboration INT"
 	fsys := files(map[string]string{
 		"0001_baseline.sql":             baselineSQL,
-		"0059_canvas_collaboration.sql": content,
+		"0060_canvas_collaboration.sql": content,
 	})
 	if err := run(t, db, opts(files(map[string]string{"0001_baseline.sql": baselineSQL}))); err != nil {
 		t.Fatal(err)
 	}
 	checksum := sha256.Sum256([]byte(content))
-	for _, filename := range []string{"0055_canvas_collaboration.sql", "0059_canvas_collaboration.sql"} {
+	for _, filename := range []string{"0055_canvas_collaboration.sql", "0060_canvas_collaboration.sql"} {
 		if err := db.Exec(`INSERT INTO schema_migrations (filename, checksum, app_version, duration_ms)
 			VALUES (?, ?, ?, 0)`, filename, hex.EncodeToString(checksum[:]), "old").Error; err != nil {
 			t.Fatal(err)

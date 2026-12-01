@@ -79,6 +79,7 @@ type Config struct {
 	// StoryboardSplit 是分镜表拆分镜的执行器；为 nil 时不注册 worker、入队也会报错。
 	StoryboardSplit StoryboardSplitHandler
 	CanvasCompose   CanvasComposeHandler
+	CanvasCut       CanvasCutHandler
 
 	Enabled bool // 本实例是否执行任务；为 false 时只能入队（API-only 实例）
 
@@ -190,6 +191,10 @@ func New(cfg Config) (*Runtime, error) {
 		if cfg.CanvasCompose != nil {
 			AddWorker(workers, &canvasComposeWorker{rt: rt})
 			rc.Queues[canvasComposeQueue] = river.QueueConfig{MaxWorkers: min(hardCap, 2)}
+		}
+		if cfg.CanvasCut != nil {
+			AddWorker(workers, &canvasCutWorker{rt: rt})
+			rc.Queues[canvasCutQueue] = river.QueueConfig{MaxWorkers: hardCap}
 		}
 		if cfg.Notifier != nil {
 			AddWorker(workers, &notifyWorker{rt: rt})

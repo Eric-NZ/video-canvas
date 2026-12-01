@@ -220,3 +220,15 @@ export const importCanvas = (
         edgesDropped: report.edges_dropped,
       },
     }));
+
+/** 计算当前短剧布局，编辑器收到后整批套用并沿用原有保存与撤销。 */
+export function previewDramaLayout(
+  id: string,
+  nodes: ReturnType<typeof import("@/utils/drama/layout").dramaLayoutInput>,
+  only?: string[],
+) {
+  return service.post<{ changes: import("@/utils/canvas/graph-changes").GraphChange[] | null }>(
+    `/canvas/${id}/drama-layout`,
+    { nodes, only },
+  );
+}

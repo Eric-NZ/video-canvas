@@ -1,3 +1,4 @@
+import type { EditorTimeline } from "@/components/timeline-editor/types";
 import type { CanvasVersion } from "@/utils/canvas/collaboration-version";
 
 import type { DirectorScene, NodeCharacter, NodeDrama, NodeOutput, NodeStoryboard } from "@/types";
@@ -31,7 +32,7 @@ export interface PersistedCanvasNodeDto {
   /** 节点携带的业务数据 */
   data: {
     /** 节点种类 */
-    kind: "script" | "image" | "video" | "audio" | "director" | "character" | "storyboard";
+    kind: "script" | "image" | "video" | "audio" | "director" | "character" | "storyboard" | "cut";
     /** 节点标题 */
     label: string;
     /** 提示词 */
@@ -85,12 +86,16 @@ export interface PersistedCanvasNodeDto {
     character?: NodeCharacter;
     /** 分镜表节点的镜头（结构见 types/storyboard.ts） */
     storyboard?: NodeStoryboard;
+    /** 剪辑节点独立保存的多轨时间线 */
+    timeline?: EditorTimeline;
     /** @deprecated 旧版角色卡节点引用的全局角色卡 ID，打开画布时规整掉 */
     characterId?: string;
     /** @deprecated 旧版角色卡节点缓存的名称和主图，规整时只取名字 */
     labelCache?: { name: string; coverAssetId?: string };
     /** 短剧资产元数据（仅短剧专属画布的节点），结构见 types/canvas 的 NodeDrama */
     drama?: NodeDrama;
+    /** 上次自动分组的组 ID，用于尊重手动解组。 */
+    dramaLayoutGroup?: string;
   };
 }
 
@@ -109,6 +114,7 @@ export interface PersistedCanvasGroupDto {
   data: {
     /** 组名 */
     label: string;
+    dramaGroup?: string;
     /** 背景色 */
     color?: "red" | "orange" | "yellow" | "green" | "cyan" | "blue" | "purple" | "pink";
     /** 组名行颜色 */

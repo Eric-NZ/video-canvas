@@ -44,6 +44,7 @@ import {
   type IncomingLink,
   type RefKey,
 } from "@/utils/tasks/capabilities";
+import { segmentVideoPreview } from "@/utils/drama/segment-video";
 import { deriveVideoNodeView } from "@/utils/tasks/node-view";
 import { cancelableCanvasNodeTaskIds } from "@/utils/tasks/status";
 import { fanoutCount, quote } from "@/utils/pricing/quote";
@@ -344,7 +345,9 @@ export function useTaskNode(
   const handles = SINGLE_HANDLES;
 
   // ---- 展示状态 ----
-  const running = data.status === "running";
+  const preview = segmentVideoPreview(id, data);
+  const running = preview.status === "running";
+
   const canvasId = generation.canvasId;
   const hasOwnCandidates = useTasksStore(
     (state) =>
@@ -360,9 +363,9 @@ export function useTaskNode(
   );
   /** 还有任务在跑：占位中，或第一张已出、同一批的其余任务还没结清（此时不能再次生成） */
   const generating = isGenerating(data);
-  const task = useTask(data.taskId);
+  const task = useTask(preview.taskId);
   const now = useNow(running);
-  const view = deriveVideoNodeView(data, task, now);
+  const view = deriveVideoNodeView(preview, task, now);
 
   // ---- 能不能生成，不能的话为什么 ----
   const promptBinding = bindings.prompt;

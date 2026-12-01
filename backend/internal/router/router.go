@@ -18,8 +18,9 @@ type Handlers struct {
 	CanvasProject  *handler.CanvasProjectHandler
 	CanvasTransfer *handler.CanvasTransferHandler // 画布导出为文档、从文档导入为新画布
 	CanvasOps      *handler.CanvasOpsHandler      // 节点级编辑：只提交差异，服务端用 canvasgraph 应用
-	Storyboard     *handler.StoryboardHandler     // 画布分镜表：从剧本拆分镜
-	Conversation   *handler.ConversationHandler   // 首页生成：对话与生成记录
+	CanvasCut      *handler.CanvasCutHandler
+	Storyboard     *handler.StoryboardHandler   // 画布分镜表：从剧本拆分镜
+	Conversation   *handler.ConversationHandler // 首页生成：对话与生成记录
 	// AgentProxy：画布 Agent 的会话、运行、审批、评价由独立的 Agent 服务负责，这些接口只校验登录态后反向代理过去
 	// （路径、方法、信封不变）；技能目录等仍由 Go 自己处理。为 nil 表示没有启用 Agent，这些接口统一返回「Agent 暂不可用」。
 	AgentProxy      *agenthandler.AgentProxyHandler
@@ -193,9 +194,14 @@ func New(mode, jwtSecret string, h Handlers) *gin.Engine {
 		canvas.POST("", h.CanvasProject.Create)
 		canvas.GET("", h.CanvasProject.List)
 		canvas.GET("/:id", h.CanvasProject.Get)
+		canvas.POST("/:id/drama-layout", h.CanvasProject.DramaLayout)
 		canvas.PUT("/:id", h.CanvasProject.Update)
 		canvas.DELETE("/:id", h.CanvasProject.Delete)
 		canvas.GET("/:id/export", h.CanvasTransfer.Export)
+		if h.CanvasCut != nil {
+			canvas.POST("/:id/cut/exports", h.CanvasCut.Export)
+			canvas.GET("/:id/cut/exports/:jobId", h.CanvasCut.Status)
+		}
 		canvas.POST("/import", h.CanvasTransfer.Import)
 		canvas.POST("/:id/ops", h.CanvasOps.Apply)                         // 节点级编辑：ops + deleteNodeIds，带 revision 乐观锁
 		canvas.POST("/:id/storyboard/split", h.Storyboard.Split)           // 异步任务：建任务 + 入队，立刻返回 pending

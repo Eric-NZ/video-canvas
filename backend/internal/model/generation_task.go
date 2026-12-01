@@ -45,6 +45,7 @@ func IsTerminalStatus(s string) bool {
 // GenerationTask 通用生成任务，是任务状态的唯一事实来源（见 docs/design/长任务生成设计.md 7.1）。
 // 不使用软删除：任务是审计和对账的依据，不允许被删掉。
 type GenerationTask struct {
+	EditorPrompt                 *string                        `gorm:"type:text" json:"-"` // 片场视频的可编辑提示词快照；模型收到的是 InputJSON。
 	BudgetGroupID                *uint64                        `gorm:"index:idx_generation_tasks_budget_group_id,where:budget_group_id IS NOT NULL" json:"-"`
 	BudgetRequest                *CanvasGenerationBudgetRequest `gorm:"-" json:"-"`
 	CollaborationEpoch           uint64                         `gorm:"not null;default:0;index:idx_generation_task_canvas_epoch,priority:2" json:"-"`
@@ -137,6 +138,7 @@ type GenerationTaskView struct {
 
 // CreateGenerationTaskReq 提交任务。Idempotency-Key 走请求头，不在 body 里。
 type CreateGenerationTaskReq struct {
+	EditorPrompt  *string                  `json:"-"` // 仅片段服务可设置。
 	Collaboration *CanvasGenerationBinding `json:"collaboration,omitempty"`
 	Kind          string                   `json:"kind" binding:"required,oneof=video image audio text" label:"生成种类"` // video / image / audio / text
 	ModelID       string                   `json:"model_id" binding:"required,max=128" label:"模型"`                    // 模型 key

@@ -51,7 +51,7 @@ export type NodeOption = {
   /** 标题 */
   label: string;
   /** 节点种类（导演台 Agent 读不懂，不在这里） */
-  kind: Exclude<NodeKind, "director">;
+  kind: Exclude<NodeKind, "director" | "cut">;
 };
 
 /** 编辑器对外的操作 */

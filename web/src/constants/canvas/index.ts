@@ -15,11 +15,12 @@ export const DOWNSTREAM_KINDS: Record<NodeKind, NodeKind[]> = {
   // 文本节点是手写内容，没有输入口：不接上游，也就没有哪种节点能连进它
   script: ["image", "video", "audio", "storyboard"],
   // 图片接音频节点：音频模型在后台开了图片参考时才真正连得上，由 canLinkNodes 按模型能力把关
-  image: ["image", "video", "audio"],
-  video: ["video"],
-  audio: ["video"],
+  image: ["image", "video", "audio", "cut"],
+  video: ["video", "cut"],
+  audio: ["video", "cut"],
   // 导演台不接上游、也不能直接当参考：要先导出成视频 / 图片节点
   director: [],
+  cut: ["video", "cut"],
   // 角色卡把形象当参考图、声音当参考音频：只能往生图 / 生视频连，不接音频、文本、导演台
   character: ["image", "video"],
   // 分镜表只接剧本（文本）；能连到图片、视频：按行生成时由程序建线，也允许手动拉线。

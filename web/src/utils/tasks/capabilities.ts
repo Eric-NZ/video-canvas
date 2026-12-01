@@ -130,6 +130,7 @@ export const PORTS_OF_KIND: Record<NodeKind, ReadonlyArray<"text" | RefKind>> = 
   director: [],
   character: ["image", "audio"],
   storyboard: [],
+  cut: ["video"],
 };
 
 /** 节点上的一个输入口：提示词口 + 每种可接收的素材一个口 */

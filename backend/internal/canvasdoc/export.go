@@ -134,6 +134,7 @@ func (e *exporter) rewriteData(data map[string]any) {
 	e.rewriteScene(data)
 	e.rewriteCharacter(data)
 	e.rewriteStoryboard(data)
+	e.rewriteCutMedia(data)
 }
 
 // rewriteOutputs 只保留选中的那一版产物，改成 {assetHash, mediaType, model?, createdAt}；
