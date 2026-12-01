@@ -14,8 +14,8 @@ import { ADMIN_SESSION_SCOPE } from "@/store/agent";
 
 const NO_NODES: never[] = [];
 
-/** 后台助手没有画布：附件、@ 节点、插入模型、技能都不要 */
-const FEATURES = { attachments: false, mentions: false, models: false, skills: false };
+/** 后台助手共用图片附件托盘，关闭画布专属的插入工具。 */
+const FEATURES = { attachments: "images", mentions: false, models: false, skills: false } as const;
 
 /** 后台快捷入口只预填与管理任务相关的提示词。 */
 const EMPTY_COPY: AgentEmptyCopy = {
