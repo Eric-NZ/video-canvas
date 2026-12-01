@@ -19,8 +19,8 @@ export function AttachPopover({
   onAttachImages,
   disabled,
 }: {
-  /** 把选好的文档（.txt / .md）加进附件托盘；类型、大小、数量的校验由托盘负责 */
-  onAttachDocuments: (files: File[]) => void;
+  /** 有文档回调时显示附件菜单，否则直接打开图片选择器。 */
+  onAttachDocuments?: (files: File[]) => void;
   /** 将选好的图片放进附件托盘。 */
   onAttachImages: (files: File[]) => void | Promise<unknown>;
   disabled?: boolean;
@@ -28,15 +28,50 @@ export function AttachPopover({
   const [open, setOpen] = useState(false);
   const story = useRef<HTMLInputElement>(null);
   const image = useRef<HTMLInputElement>(null);
+  const triggerClass = cn(AGENT_ICON_BTN, "size-8 [&_svg]:size-[17px]");
+  const imagePicker = (
+    <input
+      ref={image}
+      type="file"
+      accept="image/*"
+      multiple
+      className="sr-only"
+      tabIndex={-1}
+      aria-hidden
+      onChange={(e) => {
+        const { images, clipped } = pickImageFiles(e.target.files);
+        e.target.value = "";
+        setOpen(false);
+        if (clipped > 0)
+          toast.info(`一次最多附 ${MAX_ATTACH_IMAGES} 张图，多出的 ${clipped} 张没放进来`);
+        if (images.length) void onAttachImages(images);
+      }}
+    />
+  );
+
+  if (!onAttachDocuments) {
+    return (
+      <>
+        <ChromeTooltip label="添加图片" side="top">
+          <button
+            type="button"
+            aria-label="添加图片"
+            disabled={disabled}
+            className={triggerClass}
+            onClick={() => image.current?.click()}
+          >
+            <Plus className="size-4" />
+          </button>
+        </ChromeTooltip>
+        {imagePicker}
+      </>
+    );
+  }
 
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <ChromeTooltip label="添加附件" side="top">
-        <PopoverTrigger
-          aria-label="添加附件"
-          disabled={disabled}
-          className={cn(AGENT_ICON_BTN, "size-8 [&_svg]:size-[17px]")}
-        >
+        <PopoverTrigger aria-label="添加附件" disabled={disabled} className={triggerClass}>
           <Plus className="size-4" />
         </PopoverTrigger>
       </ChromeTooltip>
@@ -90,23 +125,7 @@ export function AttachPopover({
             if (picked.length) onAttachDocuments(picked);
           }}
         />
-        <input
-          ref={image}
-          type="file"
-          accept="image/*"
-          multiple
-          className="sr-only"
-          tabIndex={-1}
-          aria-hidden
-          onChange={(e) => {
-            const { images, clipped } = pickImageFiles(e.target.files);
-            e.target.value = "";
-            setOpen(false);
-            if (clipped > 0)
-              toast.info(`一次最多附 ${MAX_ATTACH_IMAGES} 张图，多出的 ${clipped} 张没放进来`);
-            if (images.length) void onAttachImages(images);
-          }}
-        />
+        {imagePicker}
       </PopoverContent>
     </Popover>
   );

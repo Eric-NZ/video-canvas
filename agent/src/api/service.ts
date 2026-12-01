@@ -307,7 +307,12 @@ export class AgentApiService {
             this.#o.platform.checkMessage(userId, sess.canvasId, message, req.selection ?? []),
           );
     const modelKey = await this.#pickModel(req.agent_model_key || sess.modelKey);
-    const attachments = await this.#checkAttachments(userId, req.attachments, modelKey);
+    const attachments = await this.#checkAttachments(
+      userId,
+      req.attachments,
+      modelKey,
+      sess.mode === "admin",
+    );
     const run = await this.#o.engine.startRun({
       userId,
       sessionId,
@@ -339,6 +344,7 @@ export class AgentApiService {
       userId,
       attachments,
       this.#session(userId, run.sessionId).modelKey,
+      run.mode === "admin",
     );
     await this.#o.engine.interject(userId, runId, msg, checked);
   }
@@ -501,10 +507,13 @@ export class AgentApiService {
     userId: string,
     raw: unknown,
     modelKey: string,
+    imagesOnly: boolean,
   ): Promise<AttachmentCheck[]> {
     if (raw === undefined || raw === null) return [];
     if (!Array.isArray(raw)) throw Err.invalidParams("附件格式不对");
     if (raw.length === 0) return [];
+    if (imagesOnly && raw.length > MAX_ATTACHMENTS)
+      throw Err.invalidParams(`一条消息最多 ${MAX_ATTACHMENTS} 张图片`);
     if (raw.length > MAX_ATTACHMENTS + MAX_DOCUMENTS)
       throw Err.invalidParams(
         `一条消息最多 ${MAX_ATTACHMENTS} 张图片和 ${MAX_DOCUMENTS} 个文本文件`,
@@ -516,6 +525,8 @@ export class AgentApiService {
     );
     if (ids.some((id) => !id || id.length > 32)) throw Err.invalidParams("附件格式不对");
     const checked = await this.#platform(() => this.#o.platform.checkAttachments(userId, ids));
+    if (imagesOnly && checked.some((a) => a.kind === "document"))
+      throw Err.invalidParams("后台助手只支持图片附件");
     if (checked.some((a) => a.kind !== "document")) {
       const model = (await this.models()).find((m) => m.key === modelKey);
       if (!model?.vision) throw Err.invalidParams("当前模型不能看图，换一个能看图的模型或移除图片");

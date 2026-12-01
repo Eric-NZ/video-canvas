@@ -218,12 +218,12 @@ describe("AgentComposer：画布能力开关", () => {
     expect(modelName?.className).not.toContain("hidden");
   });
 
-  test("在后台输入框粘贴截图，附件单独也能发送", async () => {
+  test("后台只提供图片选择，粘贴截图后可以单独发送", async () => {
     const files: File[] = [];
     let sent = 0;
     const screenshot = new File(["png"], "截图.png", { type: "image/png" });
     await mount({
-      features: { mentions: false, models: false, skills: false },
+      features: { attachments: "images", mentions: false, models: false, skills: false },
       onSend: () => sent++,
       attachments: {
         items: [
@@ -244,6 +244,19 @@ describe("AgentComposer：画布能力开关", () => {
         clear: () => {},
       },
     });
+    const picker = container.querySelector<HTMLInputElement>(
+      'input[type="file"][accept="image/*"]',
+    );
+    expect(picker).not.toBeNull();
+    expect(container.querySelectorAll('input[type="file"]')).toHaveLength(1);
+    let opened = false;
+    picker!.addEventListener("click", () => {
+      opened = true;
+    });
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>('[aria-label="添加图片"]')?.click();
+    });
+    expect(opened).toBe(true);
     const editor = container.querySelector('[role="textbox"]') as HTMLElement;
     const paste = new win.Event("paste", { bubbles: true, cancelable: true });
     Object.defineProperty(paste, "clipboardData", {

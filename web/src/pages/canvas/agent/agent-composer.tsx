@@ -100,8 +100,8 @@ function AgentModelMenu({
 
 /** 输入区可按入口启用的工具。 */
 export type ComposerFeatures = {
-  /** 图片 / 文档附件：＋ 按钮、粘贴和拖入图片 */
-  attachments?: boolean;
+  /** 附件类型；"images" 只启用图片 */
+  attachments?: boolean | "images";
   /** @ 引用节点（和选中节点占位） */
   mentions?: boolean;
   /** 插入生成模型 */
@@ -216,7 +216,9 @@ export function AgentComposer({
         {canAttach && (
           <>
             <AttachPopover
-              onAttachDocuments={attachments.addDocuments}
+              onAttachDocuments={
+                features?.attachments === "images" ? undefined : attachments.addDocuments
+              }
               onAttachImages={attachments.add}
             />
             <span aria-hidden className="bg-foreground/8 mx-1 h-3.5 w-px shrink-0" />

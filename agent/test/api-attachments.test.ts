@@ -64,6 +64,38 @@ test("后台会话从 HTTP 接收截图，历史有缩略图，模型请求包�
     );
   }));
 
+test("后台不接收文档附件，画布仍可发送该文档", () =>
+  withApi(
+    {
+      turns: [{ text: "读完了" }],
+      models: MODELS,
+      checkAttachments: () => ({
+        attachments: [
+          {
+            asset_id: "7",
+            kind: "document",
+            name: "剧本.md",
+            mime_type: "text/markdown",
+            url: "/files/u1/7.md",
+            text: "第一场 雨夜",
+          },
+        ],
+      }),
+    },
+    async (api, e) => {
+      const admin = await api.createAdminSession("1", { model_key: "claude" });
+      const message = { message: "查看附件", attachments: [{ asset_id: "7" }] };
+      await assert.rejects(
+        api.startRun("1", codec.decodeDecimal(admin.id)!, message),
+        invalid(/后台助手只支持图片附件/),
+      );
+      assert.equal(e.go.modelRequests.length, 0);
+      await api.startRun("1", e.sessionId, message);
+      await e.engine.idle();
+      assert.match(JSON.stringify(e.go.modelRequests[0].body.messages), /第一场 雨夜/);
+    },
+  ));
+
 test("发起运行带附件：先问 Go 校验素材，通过的附件写进消息事件，图片交给模型", () =>
   withApi({ turns: [{ text: "看到了" }], models: MODELS }, async (api, e) => {
     await api.startRun("1", e.sessionId, {
