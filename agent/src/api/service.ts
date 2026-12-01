@@ -307,8 +307,7 @@ export class AgentApiService {
             this.#o.platform.checkMessage(userId, sess.canvasId, message, req.selection ?? []),
           );
     const modelKey = await this.#pickModel(req.agent_model_key || sess.modelKey);
-    const attachments =
-      sess.mode === "admin" ? [] : await this.#checkAttachments(userId, req.attachments, modelKey);
+    const attachments = await this.#checkAttachments(userId, req.attachments, modelKey);
     const run = await this.#o.engine.startRun({
       userId,
       sessionId,
@@ -333,17 +332,14 @@ export class AgentApiService {
     const run = this.#run(userId, runId);
     const msg = message.trim();
     if (!msg) throw Err.invalidParams("消息不能为空");
-    if (run.status !== "running") throw Err.state();
+    if (run.status !== "running" && run.status !== "waiting_approval") throw Err.state();
     if (run.mode !== "admin")
       await this.#platform(() => this.#o.platform.checkMessage(userId, run.canvasId, msg, []));
-    const checked =
-      run.mode === "admin"
-        ? []
-        : await this.#checkAttachments(
-            userId,
-            attachments,
-            this.#session(userId, run.sessionId).modelKey,
-          );
+    const checked = await this.#checkAttachments(
+      userId,
+      attachments,
+      this.#session(userId, run.sessionId).modelKey,
+    );
     await this.#o.engine.interject(userId, runId, msg, checked);
   }
 

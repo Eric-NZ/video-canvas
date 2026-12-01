@@ -12,7 +12,7 @@ import { AGENT_ICON_BTN, AGENT_POP } from "./styles";
 /**
  * ＋ 附件：
  * - 上传故事或剧本（.txt / .md）：上传成素材，作为文件卡片附件跟着消息发给 Agent，不往输入框里塞字
- * - 上传图片：先在画布中心放成图片节点（走现有的上传），再把节点作为 chip 引用；Agent 用「查看图片」看它
+ * - 上传图片：加到附件托盘，随消息交给 Agent
  */
 export function AttachPopover({
   onAttachDocuments,
@@ -21,7 +21,7 @@ export function AttachPopover({
 }: {
   /** 把选好的文档（.txt / .md）加进附件托盘；类型、大小、数量的校验由托盘负责 */
   onAttachDocuments: (files: File[]) => void;
-  /** 把图片上传到画布；调用方负责把新建的节点作为 chip 插进输入框 */
+  /** 将选好的图片放进附件托盘。 */
   onAttachImages: (files: File[]) => void | Promise<unknown>;
   disabled?: boolean;
 }) {
@@ -58,7 +58,7 @@ export function AttachPopover({
           <span className="min-w-0">
             <span className="block">上传图片</span>
             <span className="text-muted-foreground block text-xs leading-snug">
-              放到画布并引用，也可以直接粘贴或拖进输入框
+              也可以直接粘贴或拖进输入框
             </span>
           </span>
         </button>

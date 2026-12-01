@@ -218,6 +218,54 @@ describe("AgentComposer：画布能力开关", () => {
     expect(modelName?.className).not.toContain("hidden");
   });
 
+  test("在后台输入框粘贴截图，附件单独也能发送", async () => {
+    const files: File[] = [];
+    let sent = 0;
+    const screenshot = new File(["png"], "截图.png", { type: "image/png" });
+    await mount({
+      features: { mentions: false, models: false, skills: false },
+      onSend: () => sent++,
+      attachments: {
+        items: [
+          {
+            id: "screenshot",
+            name: screenshot.name,
+            status: "done",
+            previewUrl: "/files/screenshot.png",
+            progress: 100,
+          },
+        ],
+        add: (images) => {
+          files.push(...Array.from(images ?? []));
+        },
+        addDocuments: () => {},
+        retry: () => {},
+        remove: () => {},
+        clear: () => {},
+      },
+    });
+    const editor = container.querySelector('[role="textbox"]') as HTMLElement;
+    const paste = new win.Event("paste", { bubbles: true, cancelable: true });
+    Object.defineProperty(paste, "clipboardData", {
+      value: {
+        files: [],
+        items: [{ kind: "file", getAsFile: () => screenshot }],
+        getData: () => "",
+      },
+    });
+    await act(async () => {
+      editor.dispatchEvent(paste);
+    });
+    expect(files).toEqual([screenshot]);
+    expect(paste.defaultPrevented).toBe(true);
+    const send = container.querySelector<HTMLButtonElement>('[aria-label="发送"]');
+    expect(send?.disabled).toBe(false);
+    await act(async () => {
+      send?.click();
+    });
+    expect(sent).toBe(1);
+  });
+
   test("features 全关：没有附件、插入模型、插入技能；占位文字、页面上下文引用换成后台的", async () => {
     const removed: string[] = [];
     await mount({

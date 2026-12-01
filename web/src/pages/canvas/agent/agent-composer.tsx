@@ -98,7 +98,7 @@ function AgentModelMenu({
   );
 }
 
-/** 输入区里哪些画布能力可用；后台助手没有画布，全部关掉 */
+/** 输入区可按入口启用的工具。 */
 export type ComposerFeatures = {
   /** 图片 / 文档附件：＋ 按钮、粘贴和拖入图片 */
   attachments?: boolean;
@@ -175,7 +175,7 @@ export function AgentComposer({
   const canPickModel = features?.models ?? true;
   const canSkill = features?.skills ?? true;
   const handle = editorRef as { current: AgentEditorHandle | null };
-  const empty = text.trim() === "";
+  const empty = !text.trim() && (!canAttach || attachments.items.length === 0);
   const stopMode = busy && empty;
   /** 托盘里的图片让发送不能点的原因（上传中、失败、模型不能看图）；停止不受影响 */
   const blocked = stopMode ? null : attachmentBlockReason(attachments.items, vision);
