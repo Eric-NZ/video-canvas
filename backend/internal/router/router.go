@@ -287,7 +287,16 @@ func New(mode, jwtSecret string, h Handlers) *gin.Engine {
 		auth.POST("/virtual-humans/:id/images", h.VirtualHuman.AddImage)
 		auth.PUT("/virtual-humans/:id/cover", h.VirtualHuman.SetCover)
 		auth.POST("/virtual-human-images/:id/retry", h.VirtualHuman.RetryImage)
+		auth.POST("/virtual-human-images/:id/replace", h.VirtualHuman.ReplaceFailedFilingImage)
+		auth.POST("/virtual-human-images/:id/refresh", h.VirtualHuman.RefreshFilingImage)
 		auth.DELETE("/virtual-human-images/:id", h.VirtualHuman.RemoveImage)
+		filingBatches := auth.Group("/virtual-human-filings/batches")
+		filingBatches.POST("/preview", h.VirtualHuman.PreviewFilingBatch)
+		filingBatches.POST("", h.VirtualHuman.SubmitFilingBatch)
+		filingBatches.GET("", h.VirtualHuman.ListFilingBatches)
+		filingBatches.GET("/:id", h.VirtualHuman.FilingBatch)
+		filingBatches.GET("/:id/export", h.VirtualHuman.ExportFilingBatch)
+		filingBatches.POST("/:id/actions/:action", h.VirtualHuman.ActOnFilingBatch)
 
 		// 营销工作室：项目、轮次、环节运行、脚本的 id 都是十六进制串；别人的资源一律按「不存在」处理。
 		auth.GET("/marketing/options", h.Marketing.Options)
@@ -383,6 +392,8 @@ func New(mode, jwtSecret string, h Handlers) *gin.Engine {
 		// 管理员后台接口：读与模型相关的写 = admin 或 super_admin；插件与渠道的写 = 仅 super_admin。
 		// 凭证不再有独立接口，渠道 Key 统一走 PUT /channels/:key/secret。
 		adminAI := auth.Group("/admin/ai", middleware.RequireAdmin(h.AdminRole))
+		adminAI.GET("/filing-batches/:id", h.VirtualHuman.AdminFilingBatch)
+		adminAI.GET("/filing-channel-stats", h.VirtualHuman.AdminFilingChannelStats)
 		superOnly := middleware.RequireSuperAdmin(h.AdminRole)
 		adminAI.GET("/me", h.AdminMe.Me)
 		adminAI.GET("/stats", h.AdminStats.Stats)
@@ -419,6 +430,9 @@ func New(mode, jwtSecret string, h Handlers) *gin.Engine {
 		channels.PUT("/:key/secret", superOnly, h.AdminChannel.SetSecret)
 		channels.PUT("/:key/secret-key", superOnly, h.AdminChannel.SetSecretKey)
 		channels.PUT("/:key/filing-secret", superOnly, h.AdminChannel.SetFilingSecret) // 虚拟人像库的 AK/SK
+		channels.POST("/:key/filing-test", superOnly, h.AdminChannel.TestFiling)
+		channels.POST("/:key/filing-groups", superOnly, h.AdminChannel.ListFilingGroups)
+		channels.POST("/:key/filing-groups/initialize", superOnly, h.AdminChannel.InitializeFilingGroup)
 		channels.POST("/:key/pull-models", h.AdminChannel.PullModels)
 		channels.POST("/:key/models/import", h.AdminChannel.ImportModels)
 		channels.PUT("/:key/models/sort", h.AdminChannel.SetModelOrder)

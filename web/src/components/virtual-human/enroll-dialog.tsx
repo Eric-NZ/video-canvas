@@ -23,6 +23,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 import { validateHumanName } from "@/utils/virtual-human/virtual-human";
+import { defaultFilingName } from "@/utils/virtual-human/filing-batch";
 
 /** 加入方式：新建一个真人，或加到已有真人下面 */
 type EnrollMode = "new" | "existing";
@@ -61,13 +62,6 @@ export function EnrollDialog({
   );
 }
 
-/** 文件名去掉扩展名和「_正面」这类后缀，作为默认名称 */
-const defaultName = (asset: AssetDto) =>
-  (asset.fileName ?? "")
-    .replace(/\.[^.]+$/, "")
-    .split(/[_\-\s]/)[0]
-    ?.slice(0, 30) ?? "";
-
 function EnrollForm({
   asset,
   humans,
@@ -80,7 +74,7 @@ function EnrollForm({
   onDone: (human: VirtualHumanDto) => void;
 }) {
   const [mode, setMode] = useState<EnrollMode>("new");
-  const [name, setName] = useState(() => defaultName(asset));
+  const [name, setName] = useState(() => defaultFilingName(asset.fileName));
   const [target, setTarget] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [touched, setTouched] = useState(false);

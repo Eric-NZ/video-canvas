@@ -146,6 +146,20 @@ func (h *VirtualHumanHandler) RetryImage(c *gin.Context) {
 	response.OK(c, v)
 }
 
+// RefreshFilingImage 恢复待确认图片的对账。
+func (h *VirtualHumanHandler) RefreshFilingImage(c *gin.Context) {
+	id, ok := CanvasPathID(c)
+	if !ok {
+		return
+	}
+	v, err := h.svc.RefreshFilingImage(c.Request.Context(), currentUserID(c), id)
+	if err != nil {
+		response.Fail(c, err)
+		return
+	}
+	response.OK(c, v)
+}
+
 // RemoveImage 从真人里移除一张图片（连同方舟侧素材），被角色卡使用时 409
 func (h *VirtualHumanHandler) RemoveImage(c *gin.Context) {
 	id, ok := CanvasPathID(c)

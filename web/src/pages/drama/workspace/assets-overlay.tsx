@@ -16,6 +16,9 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { EnrollDialog } from "@/components/virtual-human/enroll-dialog";
+import { FilingBatchDialog } from "@/components/virtual-human/filing-batch-dialog";
+import { FilingRecords } from "@/components/virtual-human/filing-records";
+import { FILING_BATCH_LIMIT, type FilingBatch } from "@/api/virtual-human/filing-batch";
 import { useRemoteModels } from "@/hooks/use-models";
 import { useVirtualHumans } from "@/hooks/use-virtual-humans";
 import { BottomToolbar } from "@/components/canvas-workbench/bottom-toolbar";
@@ -189,6 +192,16 @@ function AssetList({ items }: { items: AssetItem[] }) {
   const humans = useVirtualHumans(true);
   const ownerOf = useMemo(() => humanOfAsset(humans.humans ?? []), [humans.humans]);
   const [enrolling, setEnrolling] = useState<AssetDto | null>(null);
+  const [batchAssets, setBatchAssets] = useState<AssetDto[] | null>(null);
+  const [batchResult, setBatchResult] = useState<FilingBatch | null>(null);
+  const filingSelections = [
+    ...new Map(
+      items.flatMap((item) => {
+        const asset = ui.selected.has(item.id) && enrollTarget(item);
+        return asset ? [[asset.id, asset] as const] : [];
+      }),
+    ).values(),
+  ];
   const enrollOf = (item: AssetItem) => {
     const asset = ui.multi ? null : enrollTarget(item);
     if (!asset) return undefined;
@@ -452,7 +465,7 @@ function AssetList({ items }: { items: AssetItem[] }) {
       </div>
 
       <AnimatePresence>
-        {ui.multi && selectedItems.length > 0 && (
+        {ui.multi && (selectedItems.length > 0 || filingSelections.length > 0) && (
           <div className="pointer-events-none absolute inset-x-0 bottom-5 z-30 flex justify-center px-4">
             <motion.div
               role="toolbar"
@@ -464,7 +477,7 @@ function AssetList({ items }: { items: AssetItem[] }) {
               className="bg-popover text-popover-foreground ring-border pointer-events-auto flex items-center gap-1 rounded-xl p-1.5 pl-3.5 shadow-lg ring-1"
             >
               <span className="mr-1.5 text-sm whitespace-nowrap">
-                已选 <b className="tabular-nums">{selectedItems.length}</b> 个
+                已选 <b className="tabular-nums">{ui.selected.size}</b> 个
               </span>
               {selectedItems.length < selectable.length && (
                 <Button
@@ -478,12 +491,27 @@ function AssetList({ items }: { items: AssetItem[] }) {
               <Button variant="ghost" size="sm" onClick={() => ui.setMulti(false)}>
                 取消
               </Button>
+              {humans.filingReady && filingSelections.length > 0 && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={filingSelections.length > FILING_BATCH_LIMIT}
+                  title={
+                    filingSelections.length > FILING_BATCH_LIMIT
+                      ? `每批最多 ${FILING_BATCH_LIMIT} 张`
+                      : undefined
+                  }
+                  onClick={() => setBatchAssets(filingSelections)}
+                >
+                  备案 {filingSelections.length} 张
+                </Button>
+              )}
               {ui.type === "character" ? (
                 <>
                   <Button
                     variant="outline"
                     size="sm"
-                    disabled={batching}
+                    disabled={batching || selectedItems.length === 0}
                     title="只生成角色形象图"
                     onClick={() => run(false)}
                   >
@@ -492,7 +520,7 @@ function AssetList({ items }: { items: AssetItem[] }) {
                   </Button>
                   <Button
                     size="sm"
-                    disabled={batching}
+                    disabled={batching || selectedItems.length === 0}
                     title="生成角色形象图，并按音色描述生成声音"
                     onClick={() => run(true)}
                   >
@@ -510,6 +538,25 @@ function AssetList({ items }: { items: AssetItem[] }) {
           </div>
         )}
       </AnimatePresence>
+      <FilingBatchDialog
+        assets={batchAssets}
+        humans={humans.humans ?? []}
+        onClose={() => setBatchAssets(null)}
+        onAccepted={() => {
+          ui.setMulti(false);
+          humans.reload();
+        }}
+        onDone={(batch) => {
+          setBatchAssets(null);
+          setBatchResult(batch);
+        }}
+      />
+      <FilingRecords
+        open={batchResult !== null}
+        seed={batchResult}
+        humans={humans}
+        onClose={() => setBatchResult(null)}
+      />
     </div>
   );
 }

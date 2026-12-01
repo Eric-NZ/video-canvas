@@ -23,6 +23,10 @@ const mapHuman = (raw: BackendVirtualHumanDto): VirtualHumanDto => ({
     asset: img.asset ? mapAsset(img.asset) : null,
     status: img.status,
     error: img.error ?? "",
+    phase: img.phase,
+    diagnostic: img.diagnostic,
+    nextAt: img.next_at,
+    canRefresh: img.can_refresh,
   })),
   createdAt: raw.created_at,
 });
@@ -123,6 +127,20 @@ export const setVirtualHumanCover = async (id: string, imageId: string): Promise
  */
 export const retryVirtualHumanImage = async (imageId: string): Promise<VirtualHumanDto> =>
   mapHuman(await service.post<BackendVirtualHumanDto>(`/virtual-human-images/${imageId}/retry`));
+
+export const refreshFilingImage = async (imageId: string): Promise<VirtualHumanDto> =>
+  mapHuman(await service.post<BackendVirtualHumanDto>(`/virtual-human-images/${imageId}/refresh`));
+
+/** 替换备案失败图片，保持真人归属和备案历史。 */
+export const replaceFailedFilingImage = async (
+  imageId: string,
+  assetId: string,
+): Promise<VirtualHumanDto> =>
+  mapHuman(
+    await service.post<BackendVirtualHumanDto>(`/virtual-human-images/${imageId}/replace`, {
+      asset_id: Number(assetId),
+    }),
+  );
 
 /**
  * 从真人里移除一张图片，方舟侧素材一起删除（不可恢复）；被角色卡使用、或是唯一一张时后端拒绝

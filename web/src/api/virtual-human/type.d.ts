@@ -8,6 +8,22 @@ import type { AssetDto, BackendAssetDto } from "@/api/asset/type";
  */
 export type FilingStatus = "pending" | "active" | "failed";
 
+export type FilingPhase =
+  | "submitting"
+  | "paused"
+  | "confirmation_pending"
+  | "processing"
+  | "submission_failed"
+  | "processing_failed"
+  | "active";
+
+export interface FilingDiagnostic {
+  code?: string;
+  request_id?: string;
+  reference_id?: string;
+  message: string;
+}
+
 /** 后端真人图片（snake_case） */
 export interface BackendVirtualHumanImageDto {
   /** 图片 ID（十六进制串） */
@@ -18,6 +34,10 @@ export interface BackendVirtualHumanImageDto {
   status: FilingStatus;
   /** 备案失败的原因，其余状态为空串 */
   error: string;
+  phase?: FilingPhase;
+  diagnostic?: FilingDiagnostic;
+  next_at?: string;
+  can_refresh?: boolean;
 }
 
 /** 后端真人（snake_case） */
@@ -66,6 +86,10 @@ export interface VirtualHumanImageDto {
   status: FilingStatus;
   /** 备案失败的原因，其余状态为空串 */
   error: string;
+  phase?: FilingPhase;
+  diagnostic?: FilingDiagnostic;
+  nextAt?: string;
+  canRefresh?: boolean;
 }
 
 /** 前端使用的真人 */

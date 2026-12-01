@@ -354,6 +354,8 @@ var (
 	ErrVirtualHumanImageNotPublic = New(69010, "素材地址不是公网地址，方舟拉取不到，请联系管理员配置对象存储或本地存储的公网地址", http.StatusConflict)
 	ErrVirtualHumanRetryInvalid   = New(69011, "只有备案失败的图片可以重新提交", http.StatusConflict)
 	ErrVirtualHumanLimit          = New(69012, "真人数量已达上限", http.StatusConflict)
+	ErrFilingBatchNotFound        = New(69013, "备案批次不存在", http.StatusNotFound)
+	ErrFilingBatchRequestConflict = New(69014, "本次请求已提交过不同内容，请重新确认", http.StatusConflict)
 )
 
 // 命令行设备授权（RFC 8628 简化版）20xxx：拿到令牌之前的申请、确认与轮询。

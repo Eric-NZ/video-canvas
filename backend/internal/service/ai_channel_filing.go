@@ -65,9 +65,6 @@ func (s *AIChannelService) applyFiling(ctx context.Context, next *model.AIChanne
 		problems = append(problems, "虚拟人像库的素材组 ID 不超过 128 字、项目名不超过 64 字")
 	}
 	if f.Enabled {
-		if f.GroupID == "" {
-			problems = append(problems, "启用虚拟人像库时必须填写素材组 ID")
-		}
 		if !provider.IsOfficialFilingHost(next.BaseURL) {
 			problems = append(problems, "虚拟人像库只支持方舟 / BytePlus 官方渠道（Base URL 为 ark.cn-beijing.volces.com 或 ark.ap-southeast.bytepluses.com）")
 		}
@@ -85,6 +82,12 @@ func (s *AIChannelService) applyFiling(ctx context.Context, next *model.AIChanne
 	}
 	next.FilingJSON = model.JSONText(raw)
 	return problems, nil
+}
+
+// UseFilingGroups 注入方舟素材组目录和创建器，供管理员显式初始化 AIGC 素材组。
+func (s *AIChannelService) UseFilingGroups(catalog FilingGroupCatalog, creator provider.FilingGroupCreator) {
+	s.filing = catalog
+	s.filingCreator = creator
 }
 
 // otherFilingChannel 返回除 self 之外已启用虚拟人像库的渠道名，没有返回空串。
