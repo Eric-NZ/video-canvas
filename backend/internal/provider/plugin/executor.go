@@ -520,8 +520,8 @@ func (o *operation) prepare(ctx context.Context) (json.RawMessage, error) {
 		return nil, err
 	}
 	var descs []json.RawMessage
-	if err := json.Unmarshal(raw, &descs); err != nil || len(descs) > 8 {
-		return nil, pluginFault("准备请求必须是最多 8 个请求描述组成的数组")
+	if err := json.Unmarshal(raw, &descs); err != nil || len(descs) > pluginproto.MaxPrepareRequests {
+		return nil, pluginFault(fmt.Sprintf("准备请求必须是最多 %d 个请求描述组成的数组", pluginproto.MaxPrepareRequests))
 	}
 	resps := make([]any, 0, len(descs))
 	for _, raw := range descs {
