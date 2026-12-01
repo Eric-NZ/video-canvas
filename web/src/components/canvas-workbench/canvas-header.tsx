@@ -39,30 +39,46 @@ export function CanvasHeader({
     </Link>
   ) : null;
   const pill = (
-    <ChromePill className="h-auto min-h-10 min-w-0 max-w-full flex-wrap rounded-2xl py-1 sm:rounded-full">
-      {back?.tooltip && backLink ? (
-        <ChromeTooltip label={back.label} side="bottom">
-          {backLink}
-        </ChromeTooltip>
-      ) : (
-        backLink
-      )}
-      {leading}
-      <CanvasIdentity
-        title={state.title}
-        rename={
-          !state.ended && hasCanvasCapability(session, "rename") ? commands.rename : undefined
-        }
-        status={editable ? state.saveStatus : undefined}
-        save={() => void commands.retrySync()}
-        openConflicts={openConflicts}
-        syncing={syncing}
-      />
-      {children}
-    </ChromePill>
+    <div className="grid min-w-0 max-w-full grid-cols-[minmax(0,1fr)] justify-items-start gap-2">
+      <ChromePill className="pointer-events-auto min-w-0 max-w-full @max-[36rem]:contents">
+        <ChromePill
+          data-slot="canvas-header-title"
+          className="pointer-events-auto min-w-0 max-w-full @[36rem]:contents"
+        >
+          {back?.tooltip && backLink ? (
+            <ChromeTooltip label={back.label} side="bottom">
+              {backLink}
+            </ChromeTooltip>
+          ) : (
+            backLink
+          )}
+          {leading}
+          <CanvasIdentity
+            title={state.title}
+            rename={
+              !state.ended && hasCanvasCapability(session, "rename") ? commands.rename : undefined
+            }
+            status={editable ? state.saveStatus : undefined}
+            save={() => void commands.retrySync()}
+            openConflicts={openConflicts}
+            syncing={syncing}
+          />
+        </ChromePill>
+        {children && (
+          <ChromePill className="pointer-events-auto min-w-0 max-w-full @[36rem]:contents">
+            <div
+              data-slot="canvas-header-controls"
+              className="flex min-w-0 items-center gap-0.5 overflow-x-auto px-0.5 py-1 [scrollbar-width:none] [&>*]:shrink-0"
+            >
+              {children}
+            </div>
+          </ChromePill>
+        )}
+      </ChromePill>
+    </div>
   );
   return below ? (
-    <div className="grid min-w-0 max-w-full justify-items-start gap-2">
+    <div className="grid min-w-0 max-w-full grid-cols-[minmax(0,1fr)] justify-items-start gap-2">
       {pill}
       {below}
     </div>

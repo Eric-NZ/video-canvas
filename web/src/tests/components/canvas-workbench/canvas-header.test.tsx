@@ -32,7 +32,7 @@ test("公共同步状态仅在会话有权处理冲突时打开冲突面板", as
     const view = await dom.mount(
       <>
         <CanvasSessionProvider value={session}>
-          <CanvasHeader syncing />
+          <CanvasHeader syncing>协作操作</CanvasHeader>
         </CanvasSessionProvider>
         <CanvasSessionProvider
           value={{
@@ -45,6 +45,11 @@ test("公共同步状态仅在会话有权处理冲突时打开冲突面板", as
       </>,
     );
     try {
+      const titleRow = view.container.querySelector('[data-slot="canvas-header-title"]');
+      const controls = view.container.querySelector('[data-slot="canvas-header-controls"]');
+      expect(titleRow?.querySelector('[aria-label="画布名称"]')).not.toBeNull();
+      expect(controls?.textContent).toContain("协作操作");
+      expect(controls?.classList.contains("overflow-x-auto")).toBe(true);
       const actions = view.container.querySelectorAll<HTMLButtonElement>(
         'button[aria-label="处理协作冲突"]',
       );

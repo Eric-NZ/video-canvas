@@ -1,5 +1,5 @@
 import { ReactFlowProvider } from "@xyflow/react";
-import { useEffect, useMemo } from "react";
+import { useEffect, useLayoutEffect, useMemo, useState } from "react";
 import { Link, Navigate, useParams } from "react-router";
 
 import { CanvasEditor } from "@/components/canvas-editor/canvas-editor";
@@ -11,8 +11,10 @@ import {
   type CanvasCollaborationSnapshot,
 } from "@/hooks/use-canvas-collaboration";
 import { canvasPageTitle } from "@/utils/page-title";
+import { getCanvasTitle } from "@/utils/canvas/title-cache";
 import { CanvasRoomPresence } from "@/utils/ws/canvas-presence";
 
+import { CanvasEntrance } from "./canvas-loader";
 import { buildAddNodeItems } from "@/components/canvas-workbench/add-node-items";
 import { CollaborationWorkbench, personalPath, sharedPath } from "./collaboration-workbench";
 import { useEditableCanvasShortcuts } from "./editable-canvas-workbench";
@@ -26,15 +28,29 @@ export default function CollaborationPage() {
 
 function OpenCollaboration({ id }: { id: string }) {
   const { snapshot, error, retry } = useCanvasCollaborationSnapshot(id);
-  if (snapshot) return <CollaborativeWorkspace key={snapshot.epoch} snapshot={snapshot} />;
+  const [entranceCancelled, setEntranceCancelled] = useState(false);
+  if (snapshot?.role === "viewer")
+    return <Navigate replace to={`/canvas/${snapshot.canvas.id}/reader`} />;
+  if (!error)
+    return (
+      <CanvasEntrance
+        title={snapshot?.canvas.title ?? getCanvasTitle(id)}
+        ready={!!snapshot}
+        cancelled={entranceCancelled}
+      >
+        {snapshot && (
+          <CollaborativeWorkspace
+            key={snapshot.epoch}
+            snapshot={snapshot}
+            setEntranceCancelled={setEntranceCancelled}
+          />
+        )}
+      </CanvasEntrance>
+    );
   return (
     <main className="grid h-svh place-content-center justify-items-center gap-3 px-4 text-center">
       <p role="status">
-        {error === "access"
-          ? "协作画布不可访问或已关闭。"
-          : error === "network"
-            ? "暂时无法打开画布。"
-            : "正在连接协作画布…"}
+        {error === "access" ? "协作画布不可访问或已关闭。" : "暂时无法打开画布。"}
       </p>
       {error === "network" && <Button onClick={retry}>重新连接</Button>}
       {error && (
@@ -46,11 +62,18 @@ function OpenCollaboration({ id }: { id: string }) {
   );
 }
 
-function CollaborativeWorkspace({ snapshot }: { snapshot: CanvasCollaborationSnapshot }) {
+function CollaborativeWorkspace({
+  snapshot,
+  setEntranceCancelled,
+}: {
+  snapshot: CanvasCollaborationSnapshot;
+  setEntranceCancelled: (cancelled: boolean) => void;
+}) {
   const shortcuts = useEditableCanvasShortcuts();
   const collaboration = useCanvasCollaboration(snapshot);
   const { role, terminalSession, graph, workbench } = collaboration;
   const termination = terminalSession?.state.termination;
+  useLayoutEffect(() => setEntranceCancelled(!!termination), [termination, setEntranceCancelled]);
   const presence = useMemo(
     () => new CanvasRoomPresence(snapshot.canvas.id, snapshot.epoch),
     [snapshot.canvas.id, snapshot.epoch],

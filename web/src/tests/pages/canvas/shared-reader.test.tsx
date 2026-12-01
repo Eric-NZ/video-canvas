@@ -8,6 +8,53 @@ import { ApiError } from "@/utils/requests/request";
 import service from "@/utils/requests/service";
 import { dispatchCanvasRoomMessage } from "@/utils/ws/canvas-room";
 
+test("共享画布等待初始快照时显示画布加载层，快照就绪后与画布入场衔接", async () => {
+  const dom = await installStaticMotionDom();
+  const { MemoryRouter, Routes, Route } = await import("react-router");
+  const { default: Reader } = await import("@/pages/canvas/shared-reader");
+  const response = Promise.withResolvers<unknown>();
+  const get = spyOn(service, "get").mockImplementation(() => response.promise);
+  try {
+    const view = await dom.mount(
+      <MemoryRouter initialEntries={["/canvas/opening/reader"]}>
+        <Routes>
+          <Route path="/canvas/:id/reader" element={<Reader />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+    try {
+      const loader = () => view.container.querySelector(".canvas-loader");
+      const canvas = () => view.container.querySelector("[data-canvas-root]");
+      expect(loader()?.getAttribute("aria-label")).toBe("正在打开画布");
+      expect(canvas()).toBeNull();
+      await dom.act(async () =>
+        response.resolve({
+          id: "opening",
+          title: "共享项目",
+          revision: 1,
+          payload_json: { nodes: [], edges: [] },
+        }),
+      );
+      expect(canvas()).not.toBeNull();
+      expect(loader()?.getAttribute("aria-label")).toBe("正在打开画布「共享项目」");
+      await dom.flush(930);
+      expect(loader()?.hasAttribute("data-leaving")).toBe(true);
+      expect(canvas()?.hasAttribute("data-entering")).toBe(true);
+      await dom.act(async () => {
+        const animationEnd = new dom.win.Event("animationend", { bubbles: true });
+        Object.defineProperty(animationEnd, "animationName", { value: "canvas-loader-out" });
+        loader()?.dispatchEvent(animationEnd);
+      });
+      expect(loader()).toBeNull();
+    } finally {
+      await view.unmount();
+    }
+  } finally {
+    get.mockRestore();
+    dom.restore();
+  }
+});
+
 test("协作查看开启实时订阅后同步标题，关闭后仍检查访问权限", async () => {
   const dom = await installStaticMotionDom();
   const { MemoryRouter, Routes, Route } = await import("react-router");

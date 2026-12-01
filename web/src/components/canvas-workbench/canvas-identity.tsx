@@ -65,9 +65,10 @@ function SaveIndicator({
       type={action ? "button" : undefined}
       role={action ? undefined : "status"}
       aria-label={status === "conflict" && action ? "处理协作冲突" : undefined}
+      title={(syncing ? SYNC_TEXT : SAVE_TEXT)[status]}
       onClick={action}
       className={cn(
-        "text-muted-foreground flex h-8 items-center gap-1.5 rounded-full pr-2.5 pl-1.5 text-xs transition-colors",
+        "text-muted-foreground flex h-8 shrink-0 items-center gap-1.5 rounded-full pr-2.5 pl-1.5 text-xs transition-colors @max-[15rem]:pr-1.5",
         action &&
           "hover:bg-chrome-hover focus-visible:ring-ring cursor-pointer focus-visible:ring-2",
         error && "text-destructive hover:bg-destructive/10",
@@ -82,7 +83,7 @@ function SaveIndicator({
             animate={{ opacity: 1, width: "auto" }}
             exit={{ opacity: 0, width: 0 }}
             transition={{ duration: DURATION.slow, ease: EASE_OUT }}
-            className="overflow-hidden whitespace-nowrap"
+            className="overflow-hidden whitespace-nowrap @max-[15rem]:sr-only"
           >
             {(syncing ? SYNC_TEXT : SAVE_TEXT)[status]}
           </motion.span>

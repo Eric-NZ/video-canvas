@@ -10,6 +10,9 @@ import { CanvasViewerControls } from "@/components/canvas-workbench/canvas-viewe
 import { usePageTitle } from "@/hooks/use-page-title";
 import { useSharedCanvasSession } from "@/hooks/use-shared-canvas-session";
 import { canvasPageTitle } from "@/utils/page-title";
+import { getCanvasTitle } from "@/utils/canvas/title-cache";
+
+import { CanvasEntrance } from "./canvas-loader";
 
 const back = "/canvases?scope=shared-canvas";
 
@@ -30,13 +33,12 @@ function CanvasReader({ id }: { id: string }) {
   const termination = session?.state.termination;
   if (termination)
     return <CanvasSessionEnded termination={termination} back={{ to: back, label: "共享给我" }} />;
-  if (!session || !viewer)
+  if (error && (!session || !viewer))
     return (
       <main className="grid h-svh place-content-center justify-items-center gap-4 px-4 text-center">
         <p role="status">
           {error === "access" && "画布不可访问，请确认共享权限。"}
           {error === "network" && "加载画布失败，请刷新重试。"}
-          {!error && "正在加载画布…"}
         </p>
         <div className="flex items-center gap-2">
           <Button variant="ghost" nativeButton={false} render={<Link to={back} />}>
@@ -51,23 +53,30 @@ function CanvasReader({ id }: { id: string }) {
       </main>
     );
   return (
-    <CanvasSessionProvider value={session}>
-      <CanvasEditor
-        graphAdapter={session.graph}
-        projectionOverlay={(minimap, setMinimap) => (
-          <SharedCanvasWorkbench
-            session={session}
-            id={id}
-            error={error}
-            minimap={minimap}
-            setMinimap={setMinimap}
-            onOpenShortcuts={openShortcuts}
-            shortcuts={{ open: shortcutsOpen, onOpenChange: setShortcutsOpen }}
-            viewer={viewer}
+    <CanvasEntrance
+      title={session?.state.title ?? getCanvasTitle(id)}
+      ready={!!session && !!viewer}
+    >
+      {session && viewer && (
+        <CanvasSessionProvider value={session}>
+          <CanvasEditor
+            graphAdapter={session.graph}
+            projectionOverlay={(minimap, setMinimap) => (
+              <SharedCanvasWorkbench
+                session={session}
+                id={id}
+                error={error}
+                minimap={minimap}
+                setMinimap={setMinimap}
+                onOpenShortcuts={openShortcuts}
+                shortcuts={{ open: shortcutsOpen, onOpenChange: setShortcutsOpen }}
+                viewer={viewer}
+              />
+            )}
           />
-        )}
-      />
-    </CanvasSessionProvider>
+        </CanvasSessionProvider>
+      )}
+    </CanvasEntrance>
   );
 }
 

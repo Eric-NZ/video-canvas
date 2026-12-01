@@ -104,7 +104,10 @@ export function CanvasWorkbench({
         data-slot="canvas-workbench-top"
         className="pointer-events-none absolute inset-x-3 top-3 z-10 grid grid-cols-[minmax(0,1fr)_auto] items-start gap-2"
       >
-        <ChromeZone position="top-left" className="static min-w-0 justify-self-start">
+        <ChromeZone
+          position="top-left"
+          className="@container pointer-events-none static w-full min-w-0"
+        >
           <CanvasHeader
             {...header}
             leading={menuActions.length > 0 && <CanvasMenu actions={menuActions} />}
