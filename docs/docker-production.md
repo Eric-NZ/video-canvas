@@ -80,9 +80,9 @@ docker compose --profile updater up -d    # 启动 updater
 
 ### 画布实时协作（内测）
 
-默认关闭新的协作启用请求。在部署目录的 `.env` 设置 `APP_CANVAS_COLLABORATION_ENABLED=true`，再执行 `docker compose up -d backend`。普通画布仍由所有者逐张开启。
+站点默认允许开启实时协作。后台一键升级到支持此默认值的版本后，画布所有者可以从画布菜单逐张开启。
 
-将环境变量改回 `false` 并重新应用 Compose 配置，可停止开启更多画布。已开启的画布继续运行。要结束某张画布的协作，由所有者选择「关闭协作」，系统按最后确认版本恢复个人编辑，已有共享成员仍可查看。
+在部署目录的 `.env` 设置 `APP_CANVAS_COLLABORATION_ENABLED=false` 并执行 `docker compose up -d backend`，可停止开启更多画布。已开启的画布仍可协同编辑。要结束某张画布的协作，由所有者选择「关闭协作」，系统按最后确认版本恢复个人编辑，已有共享成员仍可查看。
 
 ### Agent 服务
 

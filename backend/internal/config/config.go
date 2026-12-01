@@ -266,7 +266,7 @@ func Load(path string) (*Config, error) {
 	v.SetEnvKeyReplacer(strings.NewReplacer(".", "_"))
 	v.AutomaticEnv()
 	v.SetDefault("drama.prompt_presets_enabled", true)
-	v.SetDefault("canvas.collaboration_enabled", false)
+	v.SetDefault("canvas.collaboration_enabled", true)
 	v.SetDefault("agent.web_enabled", true) // 联网工具默认开启
 	v.SetDefault("ai.queue.max_concurrency", 64)
 	v.SetDefault("update.check_enabled", true)
