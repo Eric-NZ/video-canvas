@@ -68,6 +68,8 @@ func (w *Worker) onPollError(ctx context.Context, t *model.GenerationTask, snap 
 
 // onPollSucceeded 上游出结果：进入 finalizing（立即转存）。成功结果里的新 state 先落库，
 // 因为 finalizing 会再查一次产物地址，插件可能需要它；落库失败只影响那次查询拿到旧 state，所以只记警告。
+// 产物里有宿主已落库的素材（插件用 binary 响应取回）时，把这次的产物写进 provider_result，转存直接用它：
+// 素材没有会过期的地址要刷新，再查一次只会让插件重新下载、多存一份。
 func (w *Worker) onPollSucceeded(ctx context.Context, t *model.GenerationTask, st provider.ProviderState, res *provider.QueryResult) {
 	log := w.taskLog(t)
 	if len(res.State) > 0 {
@@ -77,9 +79,28 @@ func (w *Worker) onPollSucceeded(ctx context.Context, t *model.GenerationTask, s
 	}
 	// 上游侧成本只写日志用于对账
 	log.Info("上游生成成功，开始转存", zap.Int("outputs", len(res.Outputs)), zap.Any("provider_cost", res.ProviderCost))
-	if _, err := w.store.MarkFinalizing(ctx, t); err != nil {
+	var outputs json.RawMessage
+	if hasStoredAsset(res.Outputs) {
+		raw, err := json.Marshal(res.Outputs)
+		if err != nil {
+			log.Error("序列化产物失败，转存时重新查询", zap.Error(err))
+		} else {
+			outputs = raw
+		}
+	}
+	if _, err := w.store.MarkFinalizing(ctx, t, outputs); err != nil {
 		log.Error("迁移到 finalizing 失败，稍后重试", zap.Error(err))
 	}
+}
+
+// hasStoredAsset 判断产物里有没有宿主已落库的素材（binary 响应存下的，带素材 id）。
+func hasStoredAsset(outs []provider.Output) bool {
+	for _, o := range outs {
+		if o.Type == provider.OutputAsset && o.AssetID != 0 {
+			return true
+		}
+	}
+	return false
 }
 
 // markPolled 记录一次 queued / running 的查询结果与插件新 state，并按轮询节奏安排下一次查询。

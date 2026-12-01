@@ -116,6 +116,39 @@ func TestWorker_FullFlow_SubmitPollFinalizeSucceed(t *testing.T) {
 	}
 }
 
+// 轮询时插件已用 binary 下载并由宿主存成素材（{type:"asset"}）：转入 finalizing 时把产物一并写进 provider_result，
+// 转存直接用它，不再查询上游。否则插件会在转存时再下载一遍，多出一份重复素材。
+func TestWorker_PolledAssetOutputsAreNotRefetched(t *testing.T) {
+	env := newWkEnv(nil)
+	env.task(1, model.TaskPending, nil)
+	asset := provider.Output{Type: provider.OutputAsset, AssetID: 501, AssetURL: "https://cdn.example.com/501", MediaType: model.KindVideo, Width: 864, Height: 480, DurationMs: 4459}
+	env.exec.queryFn = func(n int, ref provider.TaskRef) (*provider.QueryResult, error) {
+		if n == 1 {
+			return &provider.QueryResult{Status: provider.StatusRunning}, nil
+		}
+		return &provider.QueryResult{Status: provider.StatusSucceeded, Outputs: []provider.Output{asset}}, nil
+	}
+	env.runOnce(t) // 提交
+	env.clock.Advance(10 * time.Second)
+	env.runOnce(t) // running
+	env.clock.Advance(time.Minute)
+	env.runOnce(t) // 出片（插件这一轮已把成片存成素材）→ finalizing
+	if got := env.store.get(1); got.Status != model.TaskFinalizing || len(got.ProviderResult) == 0 {
+		t.Fatalf("带素材产物的成功结果应写进 provider_result 再转 finalizing：%+v", got)
+	}
+	env.runOnce(t) // 转存
+	if got := env.store.get(1); got.Status != model.TaskSucceeded {
+		t.Fatalf("应成功：%+v", got)
+	}
+	if _, q, d := env.exec.counts(); q != 2 || d != 0 {
+		t.Fatalf("素材产物不应在转存时重新查询或下载：查询 %d 次、下载 %d 次", q, d)
+	}
+	outs := env.store.completedOf(1)
+	if len(outs) != 1 || outs[0].AssetID != 501 || outs[0].URL != "https://cdn.example.com/501" || outs[0].Width != 864 {
+		t.Fatalf("应直接引用轮询时存好的素材：%+v", outs)
+	}
+}
+
 // ---------------------------------------------------------------------------
 // 提交失败的分类映射
 // ---------------------------------------------------------------------------
