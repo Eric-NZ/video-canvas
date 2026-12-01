@@ -75,7 +75,7 @@ test("协作小镜在打开面板前恢复待审批与后台进度，只通知�
       </MemoryRouter>,
     );
     try {
-      expect(view.container.querySelector(".agent-docked")).toBeNull();
+      expect(view.container.querySelector("[data-agent-docked]")).toBeNull();
       await dom.flush();
       expect(document.title).toContain("待批准");
       expect(notices).toEqual([]);
@@ -346,8 +346,10 @@ test("个人和协作共用工具、背景切换及小镜停靠布局", async ()
         await dom.act(async () => {
           window.dispatchEvent(new KeyboardEvent("keydown", { key: "/", ctrlKey: true }));
         });
-        const dock = mounted.container.querySelector('.agent-docked[aria-label="小镜"]');
+        const dock = mounted.container.querySelector('[data-agent-docked][aria-label="小镜"]');
         expect(dock).not.toBeNull();
+        expect(dock?.classList.contains("bg-chrome")).toBe(true);
+        expect(dock?.querySelector("header [data-slot=logo]")).not.toBeNull();
         expect(stage?.contains(workbench)).toBe(true);
         expect(dock?.closest("[data-canvas-root]")).toBeNull();
         expect(dock?.closest("[data-canvas-root] + div")?.previousElementSibling).toBe(stage);

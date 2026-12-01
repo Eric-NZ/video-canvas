@@ -23,7 +23,7 @@ import { ModelPopover } from "./model-popover";
 import { SkillPopover } from "./skill-popover";
 import { AGENT_BAR_BTN, AGENT_POP } from "./styles";
 
-/** Agent 大语言模型：底栏右侧，向上弹出单选；运行中不能换。浮窗太窄时只显示 logo */
+/** 底栏右侧显示当前 Agent 模型，长名称在空间不足时换行。 */
 function AgentModelMenu({
   models,
   modelKey,
@@ -37,20 +37,21 @@ function AgentModelMenu({
   const current = models.find((m) => m.key === modelKey);
   return (
     <Popover>
-      <ChromeTooltip label={busy ? "运行中不能换模型" : "Agent 模型"}>
+      <ChromeTooltip label={busy ? "运行中不能换模型" : (current?.name ?? "Agent 模型")}>
         <PopoverTrigger
           disabled={busy}
           aria-label="Agent 模型"
-          className={cn(AGENT_BAR_BTN, "min-w-0 shrink")}
+          className={cn(
+            AGENT_BAR_BTN,
+            "h-auto min-h-8 min-w-0 shrink py-1 text-left whitespace-normal",
+          )}
         >
           <ModelLogo
             vendor={current?.vendor}
             name={current?.name ?? ""}
             className="size-4 rounded-[5px]"
           />
-          <span className="max-w-28 min-w-0 truncate @max-[360px]:hidden">
-            {current?.name ?? "未选"}
-          </span>
+          <span className="min-w-0 leading-tight wrap-anywhere">{current?.name ?? "未选"}</span>
           <ChevronDown className="size-3.5 shrink-0" />
         </PopoverTrigger>
       </ChromeTooltip>
@@ -210,7 +211,7 @@ export function AgentComposer({
         mentions={canMention}
         skills={canSkill}
       />
-      {/* 底栏永远一行：放不下时先截断模型名、再截断模式名，窄到 360px 以下只留模型 logo */}
+      {/* 插入工具保持图标宽度，让当前模型名有空间完整显示。 */}
       <div className="flex min-w-0 flex-nowrap items-center gap-0.5">
         {canAttach && (
           <>
@@ -221,8 +222,12 @@ export function AgentComposer({
             <span aria-hidden className="bg-foreground/8 mx-1 h-3.5 w-px shrink-0" />
           </>
         )}
-        {canPickModel && <ModelPopover onPick={(chip) => handle.current?.insertChip(chip)} />}
-        {canSkill && <SkillPopover onPick={(chip) => handle.current?.insertChip(chip)} />}
+        {(canPickModel || canSkill) && (
+          <div role="group" aria-label="插入工具" className="flex shrink-0 items-center gap-0.5">
+            {canPickModel && <ModelPopover onPick={(chip) => handle.current?.insertChip(chip)} />}
+            {canSkill && <SkillPopover onPick={(chip) => handle.current?.insertChip(chip)} />}
+          </div>
+        )}
         <span className="min-w-1 flex-1" />
         <AgentModelMenu models={models} modelKey={modelKey} busy={busy} />
         <ContextRing tokens={context.tokens} window={context.window} />
