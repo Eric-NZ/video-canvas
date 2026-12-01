@@ -19,6 +19,7 @@ const (
 	resultOK       = "ok"
 	resultFailed   = "failed"
 	resultTimeout  = "timeout"
+	resultStalled  = "stalled"
 	resultCanceled = "canceled"
 )
 
@@ -51,11 +52,17 @@ func (Observer) OnCall(ctx context.Context, rec llmgateway.CallRecord) {
 	if rec.Format != "" {
 		fields = append(fields, zap.String("format", rec.Format))
 	}
+	// 生效的三档预算与触发的看门狗：调参只能靠这几个数。
+	fields = append(fields, budgetFields(rec)...)
 	in, out := 0, 0
 	if res := rec.Result; res != nil {
 		in, out = res.Usage.InputTokens, res.Usage.OutputTokens
 		fields = append(fields,
 			zap.Int("response_chars", utf8.RuneCountInString(res.Text)),
+			// thinking_chars 是判断「模型跑飞」还是「流被掐」的关键：正文几百字、思考几万字，
+			// 说明上游在思考里转圈；两者都很少，说明流早就断了。
+			zap.Int("thinking_chars", utf8.RuneCountInString(res.Thinking)),
+			zap.Bool("stall_hit", errors.Is(rec.Err, llmgateway.ErrContentStall)),
 			zap.Int("input_tokens", in),
 			zap.Int("output_tokens", out),
 			zap.Int("cached_tokens", res.Usage.CachedTokens),
@@ -107,6 +114,22 @@ func (Observer) OnCall(ctx context.Context, rec llmgateway.CallRecord) {
 	logger.Payload(ctx, p)
 }
 
+// budgetFields 是「本次生效的超时预算 + 触发的看门狗」的日志字段。同一模型在长上下文下停滞预算会被自动抬高，
+// 日志里不记实际给了多久，事后就没法判断该调 idle_timeout 还是 content_stall_timeout。
+func budgetFields(rec llmgateway.CallRecord) []zap.Field {
+	if rec.IdleFor <= 0 {
+		return nil
+	}
+	fields := []zap.Field{
+		zap.Int64("idle_budget_ms", rec.IdleFor.Milliseconds()),
+		zap.Int64("stall_budget_ms", rec.StallFor.Milliseconds()),
+	}
+	if rec.Watchdog != "" {
+		fields = append(fields, zap.String("watchdog", rec.Watchdog))
+	}
+	return fields
+}
+
 // classify 把错误归成调用结果和错误类型（与 run.finish 的 error_type 同一套取值）。
 func classify(err error) (result, errType string) {
 	var ue *llmgateway.UpstreamError
@@ -115,6 +138,8 @@ func classify(err error) (result, errType string) {
 		return resultOK, ""
 	case errors.Is(err, context.Canceled):
 		return resultCanceled, "canceled"
+	case errors.Is(err, llmgateway.ErrContentStall):
+		return resultStalled, "stalled"
 	case errors.Is(err, llmgateway.ErrIdleTimeout), errors.Is(err, context.DeadlineExceeded):
 		return resultTimeout, "timeout"
 	case errors.As(err, &ue):
