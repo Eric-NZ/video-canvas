@@ -45,7 +45,7 @@ type TaskStore interface {
 	// MarkPolled 记录一次查询结果（queued / running）与新的插件 state（nil 表示不变），安排下一次查询。
 	MarkPolled(ctx context.Context, t *model.GenerationTask, status string, progress *int, pluginState json.RawMessage, attempts int, nextPollAt time.Time) (bool, error)
 	// MarkFinalizing queued / running → finalizing，立即转存。outputs（[]Output 的 JSON）非空时写进 provider_result，
-	// 转存直接用它、不再查询上游（产物里有宿主已落库的素材时用：再查一次会让插件重新下载、多存一份）；nil 表示转存时重新查询。
+	// 转存直接用它、不再查询上游（产物全部是宿主已落库的素材时用：再查一次会让插件重新下载、多存一份；有 URL 产物时不用，转存要刷新地址）；nil 表示转存时重新查询。
 	MarkFinalizing(ctx context.Context, t *model.GenerationTask, outputs json.RawMessage) (bool, error)
 	// Retry 可重试的失败：状态不变，记录重试次数与下次处理时间。
 	Retry(ctx context.Context, t *model.GenerationTask, attempts int, nextPollAt time.Time) (bool, error)
