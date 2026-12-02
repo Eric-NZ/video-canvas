@@ -27,8 +27,8 @@ func generationDependenciesCurrent(tx *gorm.DB, project *model.CanvasProject, no
 	incoming := tx.Model(&model.CanvasCollaborationRecord{}).
 		Where("canvas_id = ? AND NOT deleted AND kind = 'edge' AND body->>'target' = ?", project.ID, nodeID)
 	err := tx.Select("kind", "record_id", "revision", "field_versions").
-		Where("canvas_id = ? AND NOT deleted AND revision > ?", project.ID, revision).
-		Where("(kind = 'edge' AND body->>'target' = ?) OR (kind = 'node' AND (record_id = ? OR record_id IN (?)))",
+		Where("canvas_id = ? AND revision > ?", project.ID, revision).
+		Where("(kind = 'edge' AND body->>'target' = ?) OR (kind = 'node' AND NOT deleted AND (record_id = ? OR record_id IN (?)))",
 			nodeID, nodeID, incoming.Select("body->>'source'")).Find(&records).Error
 	if err != nil {
 		return false, err
@@ -68,8 +68,17 @@ func generationEdgesUnchanged(tx *gorm.DB, project *model.CanvasProject, nodeID 
 		return false, err
 	}
 	var unchanged bool
-	err = tx.Raw(`SELECT count(*) = ? AND NOT coalesce(bool_or(undo @> CAST(? AS jsonb)), false)
-		FROM canvas_collaboration_events WHERE canvas_id = ? AND epoch = ? AND revision > ?`,
-		project.Revision-revision, string(deleted), project.ID, project.CollaborationEpoch, revision).Scan(&unchanged).Error
+	// 旧墓碑没有目标时从逆操作读取。逆操作也已清除时，要求重新确认输入。
+	err = tx.Raw(`WITH recent_events AS (
+			SELECT revision, undo FROM canvas_collaboration_events
+			WHERE canvas_id = ? AND epoch = ? AND revision > ?
+		)
+		SELECT (SELECT count(*) FROM recent_events) = ? AND NOT EXISTS (
+			SELECT 1 FROM canvas_collaboration_records edge
+			JOIN recent_events event ON event.revision = edge.revision
+			WHERE edge.canvas_id = ? AND edge.kind = 'edge' AND edge.deleted AND edge.body->>'target' IS NULL
+				AND (event.undo IS NULL OR coalesce(event.undo->'changes', event.undo) @> CAST(? AS jsonb))
+		)`, project.ID, project.CollaborationEpoch, revision, project.Revision-revision,
+		project.ID, string(deleted)).Scan(&unchanged).Error
 	return unchanged, err
 }

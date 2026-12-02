@@ -110,6 +110,110 @@ func TestCanvasCollaborationBrowserGenerationRejectsStaleDependencies(t *testing
 	}
 }
 
+func TestCanvasCollaborationBrowserGenerationAfterEdgeHistory(t *testing.T) {
+	for _, scenario := range []struct {
+		name                                string
+		redo, unrelated, clearRedo, oldEdge bool
+	}{
+		{name: "撤销创建"},
+		{name: "重做删除", redo: true},
+		{name: "撤销后清空重做历史", clearRedo: true},
+		{name: "撤销其他节点的连线", unrelated: true, clearRedo: true},
+		{name: "旧连线墓碑仍有逆操作", oldEdge: true},
+		{name: "旧连线墓碑的逆操作已清理", oldEdge: true, clearRedo: true},
+	} {
+		t.Run(scenario.name, func(t *testing.T) {
+			target := "node"
+			if scenario.unrelated {
+				target = "other"
+			}
+			testBrowserGenerationAfterEdgeHistory(t, target, scenario.redo, scenario.clearRedo, scenario.oldEdge)
+		})
+	}
+}
+
+func testBrowserGenerationAfterEdgeHistory(t *testing.T, target string, redo, clearRedo, oldEdge bool) {
+	t.Helper()
+	const payload = `{"nodes":[{"id":"node","type":"canvas","position":{"x":0,"y":0},"data":{"kind":"image","label":"图片"}},{"id":"script","type":"canvas","position":{"x":0,"y":0},"data":{"kind":"script","label":"文本","text":"原正文"}},{"id":"other","type":"canvas","position":{"x":0,"y":0},"data":{"kind":"image","label":"另一张图片"}}],"edges":[]}`
+	ctx := t.Context()
+	db, canvas, owner, editor, _, project := newCollaborationFixtureWithPayload(t, payload)
+	if err := db.AutoMigrate(&model.GenerationTaskEvent{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := repository.NewCanvasShareRepository(db).GrantRole(ctx, owner, project.ID, editor, model.CanvasRoleEditor); err != nil {
+		t.Fatal(err)
+	}
+
+	create := repository.CanvasCollaborationBatch{OpID: "create-input", Epoch: project.CollaborationEpoch, BaseRevision: project.Revision,
+		Changes: []repository.CanvasCollaborationChange{{Kind: "edge", ID: "input", Action: "create",
+			Value: json.RawMessage(fmt.Sprintf(`{"source":"script","target":%q}`, target))}}}
+	creator := editor
+	if redo {
+		creator = owner
+	}
+	connected, err := canvas.Commit(ctx, creator, project.ID, create)
+	if err != nil || len(connected.Changes) != 1 {
+		t.Fatalf("建立连线失败: %+v %v", connected, err)
+	}
+	ready := connected.Revision
+	if redo {
+		ready = prepareBrowserGenerationRedo(t, canvas, editor, project, connected.Revision)
+	}
+	confirm := collaborationEdit(project, "confirm-history-input", "data.generationInput", `{"model":"image-v1","input":{"prompt":"原正文"}}`)
+	confirm.BaseRevision, confirm.GuardGenerationInputs = ready, true
+	confirmed, err := canvas.Commit(ctx, owner, project.ID, confirm)
+	if err != nil || len(confirmed.Changes) != 1 {
+		t.Fatalf("确认生成输入失败: %+v %v", confirmed, err)
+	}
+	deleted, err := canvas.Undo(ctx, editor, project.ID, repository.CanvasCollaborationUndo{
+		OpID: "reverse-input", Epoch: project.CollaborationEpoch, Redo: redo,
+	})
+	if err != nil || len(deleted.Changes) != 1 || deleted.Changes[0].Kind != "edge" || deleted.Changes[0].Action != "delete" {
+		t.Fatalf("撤销或重做应删除连线: %+v %v", deleted, err)
+	}
+	if oldEdge {
+		if err := db.Model(&model.CanvasCollaborationRecord{}).
+			Where("canvas_id = ? AND kind = 'edge' AND record_id = 'input' AND deleted", project.ID).
+			UpdateColumn("body", datatypes.JSON(`{}`)).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	if clearRedo {
+		move := collaborationEdit(project, "move-after-undo", "position", `{"x":42,"y":9}`)
+		move.BaseRevision = deleted.Revision
+		if moved, err := canvas.Commit(ctx, editor, project.ID, move); err != nil || len(moved.Changes) != 1 {
+			t.Fatalf("后续编辑应清除重做历史: %+v %v", moved, err)
+		}
+	}
+
+	task := &model.GenerationTask{UserID: owner, CanvasProjectID: &project.ID, NodeID: "node", Kind: "image", ModelKey: "image-v1", Provider: "test",
+		Status: model.TaskPending, CollaborationEpoch: confirmed.Epoch, CollaborationInputRevision: confirmed.Revision,
+		InputJSON: datatypes.JSON(`{"prompt":"原正文"}`), ConfigSnapshot: datatypes.JSON(`{}`)}
+	inserted, err := repository.NewGenerationTaskRepository(db).InsertTask(ctx, task)
+	if target == "node" && (inserted || !errors.Is(err, repository.ErrCanvasCollaborationInput)) {
+		t.Fatalf("删除目标的输入连线应拒绝旧输入: inserted=%v, err=%v", inserted, err)
+	}
+	if target != "node" && (!inserted || err != nil) {
+		t.Fatalf("删除其他节点的连线时应照常生成: inserted=%v, err=%v", inserted, err)
+	}
+}
+
+func prepareBrowserGenerationRedo(t *testing.T, canvas *repository.CanvasCollaborationRepository, editor uint64, project *model.CanvasProject, revision uint64) uint64 {
+	t.Helper()
+	ctx := t.Context()
+	remove := repository.CanvasCollaborationBatch{OpID: "delete-input", Epoch: project.CollaborationEpoch, BaseRevision: revision,
+		Changes: []repository.CanvasCollaborationChange{{Kind: "edge", ID: "input", Action: "delete"}}}
+	deleted, err := canvas.Commit(ctx, editor, project.ID, remove)
+	if err != nil || len(deleted.Changes) != 1 {
+		t.Fatalf("删除连线失败: %+v %v", deleted, err)
+	}
+	restored, err := canvas.Undo(ctx, editor, project.ID, repository.CanvasCollaborationUndo{OpID: "restore-input", Epoch: project.CollaborationEpoch})
+	if err != nil || len(restored.Changes) != 1 || restored.Changes[0].Action != "create" {
+		t.Fatalf("撤销删除应恢复连线: %+v %v", restored, err)
+	}
+	return restored.Revision
+}
+
 func TestCanvasCollaborationBrowserGenerationIgnoresPosition(t *testing.T) {
 	db, canvas, owner, _, _, project := newCollaborationFixtureWithPayload(t, imageCollaborationFixture)
 	ctx := t.Context()
