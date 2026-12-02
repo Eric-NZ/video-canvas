@@ -62,6 +62,11 @@ func (s *VirtualHumanService) RemoveImage(ctx context.Context, userID, imageID u
 	if err := s.deleteUpstream(ctx, images); err != nil {
 		return err
 	}
+	if repo, ok := s.repo.(interface {
+		DeleteImageWithFilings(context.Context, *model.VirtualHumanImage) error
+	}); ok {
+		return filingRemovalError(repo.DeleteImageWithFilings(ctx, &images[0]))
+	}
 	return filingRemovalError(s.repo.DeleteImage(ctx, userID, imageID, images[0].FilingRevision))
 }
 
@@ -104,32 +109,44 @@ func filingRemovalError(err error) error {
 
 // deleteUpstream 先删除方舟素材，再清空对应版本的本地素材 ID。
 func (s *VirtualHumanService) deleteUpstream(ctx context.Context, images []model.VirtualHumanImage) error {
-	for _, img := range images {
-		if img.FilingPhase == model.FilingQueued || img.FilingPhase == model.FilingSending || img.FilingPhase == model.FilingUncertain || img.FilingPhase == model.FilingProcessing {
-			return filingBusyError()
+	for _, image := range images {
+		for _, job := range imageFilingJobs(image) {
+			switch job.FilingPhase {
+			case model.FilingQueued, model.FilingSending, model.FilingUncertain, model.FilingProcessing:
+				return filingBusyError()
+			}
 		}
 	}
-	for index := range images {
-		img := &images[index]
-		if img.ArkAssetID == "" {
+	for i := range images {
+		if len(images[i].Filings) == 0 {
+			if err := s.deleteUpstreamJob(ctx, &images[i]); err != nil {
+				return err
+			}
 			continue
 		}
-		target, err := s.deletionTarget(ctx, img)
-		if err != nil {
-			return err
-		}
-		if target == nil {
-			continue
-		}
-		if err := s.client.DeleteAsset(ctx, *target, img.ArkAssetID); err != nil {
-			logger.Warn("删除方舟素材失败", zap.Uint64("image_id", img.ID), zap.Error(err))
-			return errcode.ErrFilingUpstream
-		}
-		if err := s.clearDeletedFiling(ctx, img); err != nil {
-			return err
+		jobs := images[i].Filings
+		for j := range jobs {
+			if err := s.deleteUpstreamJob(ctx, &jobs[j]); err != nil {
+				return err
+			}
 		}
 	}
 	return nil
+}
+
+func (s *VirtualHumanService) deleteUpstreamJob(ctx context.Context, img *model.VirtualHumanImage) error {
+	if img.ArkAssetID == "" {
+		return nil
+	}
+	target, err := s.deletionTarget(ctx, img)
+	if err != nil || target == nil {
+		return err
+	}
+	if err := s.client.DeleteAsset(ctx, *target, img.ArkAssetID); err != nil {
+		logger.Warn("删除方舟素材失败", zap.Uint64("image_id", img.ID), zap.Error(err))
+		return errcode.ErrFilingUpstream
+	}
+	return s.clearDeletedFiling(ctx, img)
 }
 
 func (s *VirtualHumanService) deletionTarget(ctx context.Context, img *model.VirtualHumanImage) (*provider.FilingTarget, error) {
@@ -143,7 +160,7 @@ func (s *VirtualHumanService) deletionTarget(ctx context.Context, img *model.Vir
 		}
 		return target, nil
 	}
-	target, err := s.filing.FilingTarget(ctx)
+	target, err := filingTargetFor(ctx, s.filing, img.ChannelKey)
 	if err != nil {
 		return nil, err
 	}
@@ -261,7 +278,7 @@ func (r *FiledAssetResolver) UseFiling(filing FilingTargetSource, client FilingC
 //     就退回普通地址去撞风控；查到通过或失败都写回，免得下次再查；
 //   - 其余情况、以及任何查询出错，按未备案处理（照常传图片地址），只记日志。
 func (r *FiledAssetResolver) FiledAssetURI(ctx context.Context, userID, assetID uint64, channelKey string) (string, bool) {
-	img, err := r.images.GetImageByAsset(ctx, userID, assetID)
+	img, err := r.imageForChannel(ctx, userID, assetID, channelKey)
 	if err != nil {
 		if !errors.Is(err, repository.ErrNotFound) {
 			logger.Warn("查询真人图片备案失败，按普通图片传", zap.Uint64("asset_id", assetID), zap.Error(err))
@@ -282,13 +299,22 @@ func (r *FiledAssetResolver) FiledAssetURI(ctx context.Context, userID, assetID 
 	return "", false
 }
 
+func (r *FiledAssetResolver) imageForChannel(ctx context.Context, userID, assetID uint64, channel string) (*model.VirtualHumanImage, error) {
+	if repo, ok := r.images.(interface {
+		GetImageFilingByAsset(context.Context, uint64, uint64, string) (*model.VirtualHumanImage, error)
+	}); ok {
+		return repo.GetImageFilingByAsset(ctx, userID, assetID, channel)
+	}
+	return r.images.GetImageByAsset(ctx, userID, assetID)
+}
+
 // checkPending 给一张审核中的图片同步查一次方舟状态，通过返回 true；出了结果（通过或失败）就写回。
 // 当前启用的渠道不是图片的备案渠道时拿不到凭证，不查。
 func (r *FiledAssetResolver) checkPending(ctx context.Context, img *model.VirtualHumanImage) bool {
 	if r.filing == nil || r.client == nil {
 		return false
 	}
-	target, err := r.filing.FilingTarget(ctx)
+	target, err := filingTargetFor(ctx, r.filing, img.ChannelKey)
 	if err != nil || target == nil || target.ChannelKey != img.ChannelKey {
 		return false
 	}

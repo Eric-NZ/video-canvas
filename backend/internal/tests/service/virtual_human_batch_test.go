@@ -108,7 +108,7 @@ func TestFilingBatchExportEscapesSheetFormulas(t *testing.T) {
 	report := service.FilingBatchFailureReport(&service.FilingBatchView{ID: idcodec.ID(1), Items: []service.FilingBatchItemView{
 		{Name: " =1+1\t\n", AssetID: 11, State: "failed"}, {Name: "完成", AssetID: 12, State: "active"},
 	}})
-	if !strings.Contains(report, "' =1+1  \t11\tfailed") || strings.Contains(report, "完成") {
+	if !strings.Contains(report, "' =1+1  \t11\t\tfailed") || strings.Contains(report, "完成") {
 		t.Fatalf("清单应转义表格公式且排除成功项: %q", report)
 	}
 }

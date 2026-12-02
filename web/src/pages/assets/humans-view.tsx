@@ -35,7 +35,8 @@ const FILTERS: { value: HumanFilter | "attention"; label: string }[] = [
  * 加入真人库只能从「个人资产库」的图片菜单进入，这里不放新建按钮。
  */
 export function HumansView() {
-  const { humans, filingReady, loading, error, reload, upsert, drop } = useVirtualHumans(true);
+  const { humans, filingReady, filingChannels, loading, error, reload, upsert, drop } =
+    useVirtualHumans(true);
   const [filter, setFilter] = useState<HumanFilter | "attention">("all");
   const [openId, setOpenId] = useState<string | null>(null);
   const [replaceImageId, setReplaceImageId] = useState<string>();
@@ -96,6 +97,7 @@ export function HumansView() {
         human={opened}
         humans={list}
         filingReady={filingReady}
+        channels={filingChannels}
         onClose={() => {
           setOpenId(null);
           setReplaceImageId(undefined);

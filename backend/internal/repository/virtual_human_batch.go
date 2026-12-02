@@ -43,7 +43,7 @@ func (r *VirtualHumanRepository) ListFilingBatches(ctx context.Context, userID, 
 	if before > 0 {
 		query = query.Where("id < ?", before)
 	}
-	const pending = `SELECT 1 FROM virtual_human_images AS image
+	const pending = `SELECT 1 FROM virtual_human_image_filings AS image
 		WHERE image.filing_batch_id = filing_batches.id AND image.user_id = filing_batches.user_id AND image.status = 'pending'`
 	switch filter {
 	case "running":
@@ -53,7 +53,7 @@ func (r *VirtualHumanRepository) ListFilingBatches(ctx context.Context, userID, 
 	case "attention":
 		query = query.Where(`EXISTS (SELECT 1 FROM filing_batch_items AS item WHERE item.batch_id = filing_batches.id
 			AND item.user_id = filing_batches.user_id AND item.image_id = 0)
-			OR EXISTS (SELECT 1 FROM virtual_human_images AS image WHERE image.filing_batch_id = filing_batches.id
+			OR EXISTS (SELECT 1 FROM virtual_human_image_filings AS image WHERE image.filing_batch_id = filing_batches.id
 			AND image.user_id = filing_batches.user_id AND (image.status = 'failed' OR image.filing_phase = ?
 			OR (image.filing_phase = ? AND image.filing_next_at IS NULL)))`, model.FilingUncertain, model.FilingProcessing)
 	}
@@ -71,7 +71,10 @@ func (r *VirtualHumanRepository) ListFilingBatchItems(ctx context.Context, userI
 // ListFilingBatchImages 加载当下仍存在的备案图片。
 func (r *VirtualHumanRepository) ListFilingBatchImages(ctx context.Context, userID, batchID uint64) ([]model.VirtualHumanImage, error) {
 	var rows []model.VirtualHumanImage
-	err := r.db.WithContext(ctx).Where("user_id = ? AND filing_batch_id = ?", userID, batchID).Find(&rows).Error
+	const filingCount = `, (SELECT count(*) FROM virtual_human_image_filings AS other
+		WHERE other.user_id = f.user_id AND other.image_id = f.image_id) AS filing_count`
+	err := r.filingImages(ctx).Select(filingImageColumns+filingCount).
+		Where("f.user_id = ? AND f.filing_batch_id = ?", userID, batchID).Order("f.id").Find(&rows).Error
 	return rows, err
 }
 
@@ -93,7 +96,7 @@ func (r *VirtualHumanRepository) SetFilingBatchPaused(ctx context.Context, userI
 		if err := updateResult(result.Error, result.RowsAffected); err != nil {
 			return err
 		}
-		return tx.db.Model(&model.VirtualHumanImage{}).Where("user_id = ? AND filing_batch_id = ?", userID, batchID).UpdateColumn("filing_paused", paused).Error
+		return tx.db.Model(&model.VirtualHumanImageFiling{}).Where("user_id = ? AND filing_batch_id = ?", userID, batchID).UpdateColumn("filing_paused", paused).Error
 	})
 }
 
@@ -217,11 +220,19 @@ func (r *VirtualHumanRepository) insertFilingBatchImage(ctx context.Context, mod
 		return err
 	}
 	item.ImageID = image.ID
+	if err := r.createImageFilings(image); err != nil {
+		return err
+	}
 	if mode != model.FilingBatchEach {
 		destination.remaining--
 		destination.sort++
 	}
-	return r.recordFilingBatchEvent(image)
+	for _, job := range image.Filings {
+		if err := r.recordFilingBatchEvent(&job); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (r *VirtualHumanRepository) recordFilingBatchEvent(image *model.VirtualHumanImage) error {
@@ -252,7 +263,7 @@ func (r *VirtualHumanRepository) FilingChannelStats(ctx context.Context) ([]mode
 			count(filing_finished_at) FILTER (WHERE status IN ('active', 'failed')) AS completed_tasks,
 			coalesce(avg(extract(epoch FROM filing_finished_at - created_at) * 1000)
 				FILTER (WHERE status IN ('active', 'failed'))::bigint, 0) AS avg_task_ms
-		FROM virtual_human_images WHERE channel_key <> '' GROUP BY channel_key
+		FROM virtual_human_image_filings WHERE channel_key <> '' GROUP BY channel_key
 	), calls AS (
 		SELECT channel, count(*) AS provider_calls, avg(duration_ms)::bigint AS avg_provider_ms
 		FROM filing_batch_events WHERE action <> '' AND channel <> '' AND created_at >= now() - interval '7 days' GROUP BY channel
@@ -271,7 +282,7 @@ func (r *VirtualHumanRepository) loadFilingFailureReasons(ctx context.Context, r
 		model.FilingFailureCount
 	}
 	const query = `SELECT channel_key AS channel, coalesce(nullif(filing_code, ''), nullif(filing_phase, ''), 'unknown') AS code, count(*) AS count
-		FROM virtual_human_images WHERE channel_key <> '' AND status = 'failed' GROUP BY channel, code ORDER BY count DESC, code`
+		FROM virtual_human_image_filings WHERE channel_key <> '' AND status = 'failed' GROUP BY channel, code ORDER BY count DESC, code`
 	if err := r.db.WithContext(ctx).Raw(query).Scan(&failures).Error; err != nil {
 		return err
 	}

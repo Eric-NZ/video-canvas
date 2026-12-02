@@ -23,8 +23,12 @@ import {
 } from "@/utils/virtual-human/filing-batch";
 import { validateHumanName } from "@/utils/virtual-human/virtual-human";
 
+import type { FilingChannelOption } from "@/api/virtual-human/type";
+import { FilingChannelPicker } from "./filing-channel-picker";
+
 type FilingBatchDialogProps = {
   assets: AssetDto[] | null;
+  channels?: FilingChannelOption[];
   humans: VirtualHumanDto[];
   fixedHuman?: VirtualHumanDto;
   onClose: () => void;
@@ -51,10 +55,12 @@ function FilingBatchForm({
   assets,
   humans,
   fixedHuman,
+  channels = [],
   onClose,
   onAccepted,
   onDone,
 }: Omit<FilingBatchDialogProps, "assets"> & { assets: AssetDto[] }) {
+  const [selectedChannels, setSelectedChannels] = useState(() => channels.map(({ key }) => key));
   const [mode, setMode] = useState<FilingBatchMode>(fixedHuman ? "existing" : "each");
   const [humanId, setHumanId] = useState(fixedHuman?.id ?? "");
   const [names, setNames] = useState(() =>
@@ -73,7 +79,8 @@ function FilingBatchForm({
       ? null
       : Math.max(0, VIRTUAL_HUMAN_MAX_IMAGES - (selectedHuman?.images.length ?? 0));
   const canPreview =
-    mode === "each" || (mode === "new" ? validateHumanName(name).ok : Boolean(selectedHuman));
+    (channels.length < 2 || selectedChannels.length > 0) &&
+    (mode === "each" || (mode === "new" ? validateHumanName(name).ok : Boolean(selectedHuman)));
   const ready = preview?.filter((item) => item.state === "ready").length ?? 0;
   const resetPreview = () => {
     setPreview(null);
@@ -83,6 +90,7 @@ function FilingBatchForm({
   const run = async () => {
     const input: FilingBatchInput = {
       mode,
+      channels: selectedChannels,
       human_id: mode === "existing" ? humanId : undefined,
       name: mode === "new" ? name : undefined,
       items: assets.map((asset, index) => ({
@@ -116,7 +124,9 @@ function FilingBatchForm({
   };
 
   if (result) {
-    const accepted = result.items.filter((item) => item.state !== "skipped").length;
+    const accepted = new Set(
+      result.items.filter((item) => item.state !== "skipped").map((item) => item.asset_id),
+    ).size;
     return (
       <>
         <DialogTitle>
@@ -134,7 +144,7 @@ function FilingBatchForm({
             ))}
         </ul>
         <div className="flex justify-end gap-2">
-          {accepted < result.items.length && (
+          {result.items.some((item) => item.state === "skipped") && (
             <Button
               variant="outline"
               onClick={() => {
@@ -160,6 +170,15 @@ function FilingBatchForm({
       <DialogDescription>
         已选 {assets.length} 张{free === null ? "" : ` · 可用名额 ${free} 张`}
       </DialogDescription>
+      <FilingChannelPicker
+        channels={channels}
+        selected={selectedChannels}
+        disabled={frozen}
+        onChange={(next) => {
+          setSelectedChannels(next);
+          resetPreview();
+        }}
+      />
       {!fixedHuman && (
         <label className="grid gap-1.5 text-sm">
           图片归属

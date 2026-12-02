@@ -82,12 +82,14 @@ export function humanCounts(humans: VirtualHumanDto[]): Record<HumanFilter, numb
  */
 export function shouldPoll(humans: VirtualHumanDto[]): boolean {
   return humans.some((h) =>
-    h.images.some(
-      (img) =>
-        img.status === "pending" &&
-        img.phase !== "paused" &&
-        !img.canRefresh &&
-        (img.phase !== "confirmation_pending" || !!img.nextAt),
+    h.images.some((img) =>
+      (img.filings?.length ? img.filings : [img]).some(
+        (filing) =>
+          filing.status === "pending" &&
+          filing.phase !== "paused" &&
+          !filing.canRefresh &&
+          (filing.phase !== "confirmation_pending" || !!filing.nextAt),
+      ),
     ),
   );
 }

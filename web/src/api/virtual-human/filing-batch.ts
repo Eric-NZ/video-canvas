@@ -5,6 +5,8 @@ export type FilingBatchMode = "each" | "new" | "existing";
 export type FilingBatchAction = "retry" | "refresh" | "pause" | "resume";
 export type FilingBatchInput = {
   request_key?: string;
+  /** 选定渠道，省略时使用所有可用渠道。 */
+  channels?: string[];
   mode: FilingBatchMode;
   human_id?: string;
   name?: string;
@@ -28,6 +30,8 @@ export type FilingBatchEvent = {
   http_status?: number;
 };
 export type FilingBatchItem = {
+  /** 这条备案记录所在渠道。 */
+  channel?: string;
   asset_id: string;
   image_id?: string;
   human_id?: string;
@@ -37,6 +41,8 @@ export type FilingBatchItem = {
   elapsed_ms?: number;
   reason?: string;
   can_retry?: boolean;
+  /** 图片只有当前渠道记录时可更换。 */
+  can_replace?: boolean;
   can_refresh?: boolean;
   next_at?: string;
   updated_at?: string;

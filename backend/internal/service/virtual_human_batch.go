@@ -31,6 +31,7 @@ type FilingBatchStore interface {
 
 // FilingBatchRequest 接收选定图片及其归属方式。
 type FilingBatchRequest struct {
+	Channels   []string                 `json:"channels,omitempty" binding:"max=16,dive,required,max=64"`
 	RequestKey string                   `json:"request_key" binding:"max=80"`
 	Mode       string                   `json:"mode" binding:"required,oneof=each new existing"`
 	HumanID    idcodec.ID               `json:"human_id"`
@@ -49,6 +50,7 @@ type FilingBatchRequestItem struct {
 // FilingBatchItemView 提供单图进度和可执行的恢复动作。
 type FilingBatchItemView struct {
 	AssetID    uint64                  `json:"asset_id,string"`
+	Channel    string                  `json:"channel,omitempty"`
 	ImageID    idcodec.ID              `json:"image_id,omitempty"`
 	HumanID    idcodec.ID              `json:"human_id,omitempty"`
 	Name       string                  `json:"name"`
@@ -57,6 +59,7 @@ type FilingBatchItemView struct {
 	Phase      string                  `json:"phase,omitempty"`
 	ElapsedMS  *int64                  `json:"elapsed_ms,omitempty"`
 	CanRetry   bool                    `json:"can_retry,omitempty"`
+	CanReplace bool                    `json:"can_replace"`
 	CanRefresh bool                    `json:"can_refresh,omitempty"`
 	NextAt     *time.Time              `json:"next_at,omitempty"`
 	UpdatedAt  *time.Time              `json:"updated_at,omitempty"`
@@ -66,6 +69,7 @@ type FilingBatchItemView struct {
 
 // FilingBatchEventView 是可向用户展示的脱敏尝试记录。
 type FilingBatchEventView struct {
+	Channel    string     `json:"channel,omitempty"`
 	Phase      string     `json:"phase"`
 	Attempt    int        `json:"attempt"`
 	Code       string     `json:"code,omitempty"`
@@ -152,12 +156,9 @@ func (s *VirtualHumanService) planFilingBatch(ctx context.Context, userID uint64
 	if err := s.validateBatchDestination(ctx, &input, len(request.Items)); err != nil {
 		return input, nil, err
 	}
-	target, err := s.filing.FilingTarget(ctx)
+	targets, err := s.selectedFilingTargets(ctx, request.Channels)
 	if err != nil {
 		return input, nil, err
-	}
-	if target == nil {
-		return input, nil, errcode.ErrFilingNotConfigured
 	}
 	assets, enrolled, err := s.filingBatchSources(ctx, userID, request.Items)
 	if err != nil {
@@ -169,8 +170,8 @@ func (s *VirtualHumanService) planFilingBatch(ctx context.Context, userID uint64
 		entry, view := planFilingBatchItem(input, row, assets[row.AssetID], enrolled[row.AssetID], seen[row.AssetID])
 		seen[row.AssetID] = true
 		if view.State == "ready" {
-			entry.Image = &model.VirtualHumanImage{UserID: userID, AssetID: row.AssetID, Status: model.FilingPending, ChannelKey: target.ChannelKey}
-			s.queueFiling(entry.Image, target)
+			entry.Image = &model.VirtualHumanImage{UserID: userID, AssetID: row.AssetID, Status: model.FilingPending, ChannelKey: targets[0].ChannelKey}
+			s.queueImageFilings(entry.Image, targets)
 		}
 		input.Entries = append(input.Entries, entry)
 		views = append(views, view)

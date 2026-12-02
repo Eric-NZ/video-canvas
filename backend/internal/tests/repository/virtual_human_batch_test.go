@@ -144,14 +144,14 @@ func assertFilingBatchResume(t *testing.T, repo *repository.VirtualHumanReposito
 
 func filingBatchRepository(t *testing.T) *repository.VirtualHumanRepository {
 	t.Helper()
-	return repository.NewVirtualHumanRepository(isolatedDB(t, &model.VirtualHuman{}, &model.VirtualHumanImage{},
+	return repository.NewVirtualHumanRepository(isolatedDB(t, &model.VirtualHuman{}, &model.VirtualHumanImage{}, &model.VirtualHumanImageFiling{},
 		&model.FilingBatch{}, &model.FilingBatchItem{}, &model.FilingBatchEvent{}))
 }
 
 func filingBatchImage(assetID uint64) *model.VirtualHumanImage {
 	now := time.Now()
-	return &model.VirtualHumanImage{UserID: 1, AssetID: assetID, Status: model.FilingPending,
-		FilingWork: model.FilingWork{FilingPhase: model.FilingQueued, FilingNextAt: &now}}
+	return &model.VirtualHumanImage{UserID: 1, AssetID: assetID, ChannelKey: "ark", Status: model.FilingPending,
+		FilingWork: model.FilingWork{FilingNextAt: &now, FilingDetails: model.FilingDetails{FilingPhase: model.FilingQueued}}}
 }
 
 func TestFilingBatchHistoryFiltersBeforeLimit(t *testing.T) {

@@ -14,14 +14,14 @@ import (
 )
 
 func TestVirtualHumanRepo_FilingRevisionProtectsPendingSubmission(t *testing.T) {
-	db := isolatedDB(t, &model.VirtualHuman{}, &model.VirtualHumanImage{})
+	db := isolatedDB(t, &model.VirtualHuman{}, &model.VirtualHumanImage{}, &model.VirtualHumanImageFiling{})
 	repo := repository.NewVirtualHumanRepository(db)
 	ctx := context.Background()
 	now := time.Now().UTC()
 	human := &model.VirtualHuman{UserID: 1, Name: "测试"}
 	image := &model.VirtualHumanImage{
-		UserID: 1, AssetID: 11, Status: model.FilingFailed,
-		FilingWork: model.FilingWork{FilingPhase: model.FilingSubmissionFailed, FilingRequestID: "old-request"},
+		UserID: 1, AssetID: 11, ChannelKey: "ark", Status: model.FilingFailed,
+		FilingWork: model.FilingWork{FilingDetails: model.FilingDetails{FilingPhase: model.FilingSubmissionFailed, FilingRequestID: "old-request"}},
 	}
 	if err := repo.CreateHumanWithImage(ctx, human, image); err != nil {
 		t.Fatal(err)
@@ -46,7 +46,7 @@ func TestVirtualHumanRepo_FilingRevisionProtectsPendingSubmission(t *testing.T) 
 // 本文件测试真人库仓储：图片的唯一约束、真人删除连带图片，以及按素材找出用到它的角色卡画布（jsonpath 粗筛）。
 
 func TestVirtualHumanRepo_CreateDeleteAndDuplicate(t *testing.T) {
-	db := isolatedDB(t, &model.VirtualHuman{}, &model.VirtualHumanImage{})
+	db := isolatedDB(t, &model.VirtualHuman{}, &model.VirtualHumanImage{}, &model.VirtualHumanImageFiling{})
 	repo := repository.NewVirtualHumanRepository(db)
 	ctx := context.Background()
 

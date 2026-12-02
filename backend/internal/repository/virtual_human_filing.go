@@ -19,10 +19,11 @@ func (r *VirtualHumanRepository) DueFilings(ctx context.Context, now time.Time, 
 	var images []model.VirtualHumanImage
 	const query = `WITH due AS (
 		SELECT id, user_id, filing_next_at, CASE WHEN filing_phase <> ? THEN 1 WHEN filing_batch_id = 0 THEN 0 ELSE 2 END AS lane
-		FROM virtual_human_images WHERE filing_next_at <= ? AND (NOT filing_paused OR filing_phase <> ?)
+		FROM virtual_human_image_filings WHERE filing_next_at <= ? AND (NOT filing_paused OR filing_phase <> ?)
 	), ranked AS (
 		SELECT *, row_number() OVER(PARTITION BY user_id, lane ORDER BY filing_next_at, id) AS turn FROM due
-	) SELECT images.* FROM ranked JOIN virtual_human_images images USING (id)
+	) SELECT ` + filingImageColumns + ` FROM ranked JOIN virtual_human_image_filings f USING (id)
+	JOIN virtual_human_images img ON img.id = f.image_id AND img.user_id = f.user_id
 	ORDER BY ranked.turn, ranked.lane, ranked.filing_next_at, ranked.id LIMIT ?`
 	err := r.db.WithContext(ctx).Raw(query, model.FilingQueued, now, model.FilingQueued, limit).Scan(&images).Error
 	return images, err
@@ -30,13 +31,21 @@ func (r *VirtualHumanRepository) DueFilings(ctx context.Context, now time.Time, 
 
 // SaveFiling 仅在版本仍匹配时更新任务，重新提交时保留上次诊断。
 func (r *VirtualHumanRepository) SaveFiling(ctx context.Context, img *model.VirtualHumanImage, restart bool) (bool, error) {
-	if img.FilingBatchID == 0 && len(img.FilingProviderCalls) == 0 {
-		return r.saveFiling(ctx, img, restart)
+	if !restart && img.FilingBatchID == 0 && len(img.FilingProviderCalls) == 0 {
+		return r.saveFiling(ctx, img, restart, img.AssetID)
 	}
 	var saved bool
 	err := r.WithTx(ctx, func(tx *VirtualHumanRepository) error {
+		if restart {
+			var photo model.VirtualHumanImage
+			if err := tx.db.Clauses(clause.Locking{Strength: "UPDATE"}).
+				Where("id = ? AND user_id = ?", img.ID, img.UserID).Take(&photo).Error; err != nil {
+				return translate(err)
+			}
+		}
 		var before model.VirtualHumanImage
-		err := tx.db.Clauses(clause.Locking{Strength: "UPDATE"}).Where("id = ? AND user_id = ? AND filing_revision = ?", img.ID, img.UserID, img.FilingRevision).Take(&before).Error
+		err := tx.filingImages(ctx).Clauses(clause.Locking{Strength: "UPDATE", Table: clause.Table{Name: "f"}}).
+			Where("f.id = ? AND f.user_id = ? AND f.filing_revision = ?", img.FilingID, img.UserID, img.FilingRevision).Take(&before).Error
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil
 		}
@@ -46,7 +55,12 @@ func (r *VirtualHumanRepository) SaveFiling(ctx context.Context, img *model.Virt
 		if before.FilingPaused && before.FilingPhase == model.FilingQueued && !restart {
 			return nil
 		}
-		saved, err = tx.saveFiling(ctx, img, restart)
+		if restart {
+			if err := tx.replaceImageAsset(img, before.AssetID); err != nil {
+				return err
+			}
+		}
+		saved, err = tx.saveFiling(ctx, img, restart, before.AssetID)
 		if err != nil || !saved {
 			return err
 		}
@@ -86,7 +100,7 @@ func filingEventChanged(before model.VirtualHumanImage, image *model.VirtualHuma
 		(before.FilingNextAt == nil) != (image.FilingNextAt == nil)
 }
 
-func (r *VirtualHumanRepository) saveFiling(ctx context.Context, img *model.VirtualHumanImage, restart bool) (bool, error) {
+func (r *VirtualHumanRepository) saveFiling(ctx context.Context, img *model.VirtualHumanImage, restart bool, previousAsset uint64) (bool, error) {
 	fields := map[string]any{
 		"channel_key": img.ChannelKey, "ark_asset_id": img.ArkAssetID, "status": img.Status, "error": img.Error,
 		"filing_phase": img.FilingPhase, "filing_revision": img.FilingRevision + 1, "filing_next_at": img.FilingNextAt,
@@ -96,17 +110,16 @@ func (r *VirtualHumanRepository) saveFiling(ctx context.Context, img *model.Virt
 		"filing_request_id": img.FilingRequestID, "filing_can_retry": img.FilingCanRetry,
 	}
 	if restart {
-		fields["asset_id"] = img.AssetID
 		fields["filing_finished_at"] = nil
 		fields["filing_history"] = gorm.Expr(`filing_history || jsonb_build_array(jsonb_build_object(
 			'name', filing_name, 'asset_id', ark_asset_id, 'channel', channel_key, 'base_url', filing_base_url,
 			'group', filing_group_id, 'project', filing_project, 'code', filing_code, 'request_id', filing_request_id,
-			'source_asset', asset_id))`)
+			'source_asset', ?::bigint))`, previousAsset)
 	} else if img.Status == model.FilingActive || img.Status == model.FilingFailed {
 		fields["filing_finished_at"] = gorm.Expr("coalesce(filing_finished_at, now())")
 	}
-	query := r.db.WithContext(ctx).Model(&model.VirtualHumanImage{}).
-		Where("id = ? AND user_id = ? AND filing_revision = ?", img.ID, img.UserID, img.FilingRevision)
+	query := r.db.WithContext(ctx).Model(&model.VirtualHumanImageFiling{}).
+		Where("id = ? AND user_id = ? AND filing_revision = ?", img.FilingID, img.UserID, img.FilingRevision)
 	if img.FilingPhase == model.FilingSending {
 		query = query.Where("NOT filing_paused")
 	}
