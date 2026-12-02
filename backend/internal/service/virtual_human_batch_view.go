@@ -95,9 +95,9 @@ func (s *VirtualHumanService) filingBatchView(ctx context.Context, batch model.F
 	if err != nil {
 		return nil, err
 	}
-	byID := make(map[uint64]model.VirtualHumanImage, len(images))
+	byID := make(map[uint64][]model.VirtualHumanImage, len(images))
 	for _, image := range images {
-		byID[image.ID] = image
+		byID[image.ID] = append(byID[image.ID], image)
 	}
 	history, err := s.filingEventViews(ctx, batch, historyMode)
 	if err != nil {
@@ -106,7 +106,14 @@ func (s *VirtualHumanService) filingBatchView(ctx context.Context, batch model.F
 	view := &FilingBatchView{ID: idcodec.ID(batch.ID), Mode: batch.Mode, Paused: batch.Paused, CreatedAt: batch.CreatedAt, Items: make([]FilingBatchItemView, 0, len(items))}
 	now := s.now()
 	for _, item := range items {
-		view.Items = append(view.Items, makeFilingBatchItemView(batch, item, byID[item.ImageID], history[item.ImageID], now))
+		jobs := byID[item.ImageID]
+		if len(jobs) == 0 {
+			view.Items = append(view.Items, makeFilingBatchItemView(batch, item, model.VirtualHumanImage{}, history[item.ImageID], now))
+		}
+		for _, job := range jobs {
+			events := filterFilingEvents(history[item.ImageID], job.ChannelKey)
+			view.Items = append(view.Items, makeFilingBatchItemView(batch, item, job, events, now))
+		}
 	}
 	return view, nil
 }
@@ -118,7 +125,7 @@ func (s *VirtualHumanService) filingEventViews(ctx context.Context, batch model.
 	rows, err := s.batches.ListFilingBatchEvents(ctx, batch.UserID, batch.ID, mode == batchAdminHistory)
 	history := make(map[uint64][]FilingBatchEventView)
 	for _, row := range rows {
-		view := FilingBatchEventView{Phase: row.Phase, Attempt: row.Attempt, Code: row.Code,
+		view := FilingBatchEventView{Channel: row.Channel, Phase: row.Phase, Attempt: row.Attempt, Code: row.Code,
 			RequestID: row.RequestID, Message: row.Message, CreatedAt: row.CreatedAt, NextAt: row.NextAt}
 		if mode == batchAdminHistory && row.Action != "" {
 			view.Action, view.DurationMS, view.HTTPStatus = row.Action, &row.DurationMS, row.HTTPStatus
@@ -128,8 +135,18 @@ func (s *VirtualHumanService) filingEventViews(ctx context.Context, batch model.
 	return history, err
 }
 
+func filterFilingEvents(events []FilingBatchEventView, channel string) []FilingBatchEventView {
+	var selected []FilingBatchEventView
+	for _, event := range events {
+		if event.Channel == channel || event.Channel == "" {
+			selected = append(selected, event)
+		}
+	}
+	return selected
+}
+
 func makeFilingBatchItemView(batch model.FilingBatch, item model.FilingBatchItem, image model.VirtualHumanImage, events []FilingBatchEventView, now time.Time) FilingBatchItemView {
-	view := FilingBatchItemView{AssetID: item.AssetID, Name: item.Name, HumanID: idcodec.ID(item.HumanID), ImageID: idcodec.ID(item.ImageID), Reason: item.Reason, Events: events}
+	view := FilingBatchItemView{AssetID: item.AssetID, Channel: image.ChannelKey, Name: item.Name, HumanID: idcodec.ID(item.HumanID), ImageID: idcodec.ID(item.ImageID), Reason: item.Reason, Events: events}
 	switch {
 	case item.ImageID == 0:
 		view.State = "skipped"
@@ -151,6 +168,7 @@ func makeFilingBatchItemView(batch model.FilingBatch, item model.FilingBatchItem
 			view.ElapsedMS = &elapsed
 		}
 		view.CanRetry = batchRetryable(image)
+		view.CanReplace = image.Status == model.FilingFailed && image.FilingCount <= 1
 		view.CanRefresh = status.CanRefresh
 	}
 	return view
@@ -218,7 +236,7 @@ func (s *VirtualHumanService) actOnBatchItems(ctx context.Context, batch model.F
 }
 
 func (s *VirtualHumanService) retryBatchImage(ctx context.Context, image *model.VirtualHumanImage) error {
-	target, err := s.filing.FilingTarget(ctx)
+	target, err := filingTargetFor(ctx, s.filing, image.ChannelKey)
 	if err != nil {
 		return err
 	}
@@ -231,7 +249,7 @@ func (s *VirtualHumanService) retryBatchImage(ctx context.Context, image *model.
 // FilingBatchFailureReport 返回可用表格应用打开的失败清单。
 func FilingBatchFailureReport(batch *FilingBatchView) string {
 	var report strings.Builder
-	report.WriteString("真人\t素材编号\t状态\t原因\t诊断编号\n")
+	report.WriteString("真人\t素材编号\t渠道\t状态\t原因\t诊断编号\n")
 	for _, item := range batch.Items {
 		if item.State != "failed" && item.State != "confirmation_pending" && item.State != "skipped" && !item.CanRefresh {
 			continue
@@ -246,7 +264,7 @@ func appendFilingReportLine(report *strings.Builder, item FilingBatchItemView) {
 	if item.Diagnostic != nil {
 		reason, reference = item.Diagnostic.Message, item.Diagnostic.ReferenceID
 	}
-	fields := []string{item.Name, strconv.FormatUint(item.AssetID, 10), item.State, reason, reference}
+	fields := []string{item.Name, strconv.FormatUint(item.AssetID, 10), item.Channel, item.State, reason, reference}
 	for index, value := range fields {
 		value = strings.NewReplacer("\r", " ", "\n", " ", "\t", " ").Replace(value)
 		if trimmed := strings.TrimSpace(value); trimmed != "" && strings.ContainsRune("=+-@", rune(trimmed[0])) {

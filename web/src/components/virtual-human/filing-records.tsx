@@ -68,6 +68,7 @@ export function FilingRecords({ open, onClose, onHuman, humans, seed }: FilingRe
           human={list.find((human) => human.id === destination?.id) ?? null}
           humans={list}
           filingReady={humans.filingReady}
+          channels={humans.filingChannels}
           replaceImageId={destination?.imageId}
           onClose={() => setDestination(null)}
           onChange={humans.upsert}
@@ -244,7 +245,7 @@ function FilingRecordsBody({ open, seed, onHuman }: Omit<FilingRecordsProps, "on
             <div className="flex flex-wrap gap-1.5">
               {summary.retry > 0 && (
                 <Button size="sm" disabled={busy} onClick={() => void action("retry")}>
-                  重试 {summary.retry} 张
+                  重试 {summary.retry} 项
                 </Button>
               )}
               {summary.refresh > 0 && (
@@ -254,7 +255,7 @@ function FilingRecordsBody({ open, seed, onHuman }: Omit<FilingRecordsProps, "on
                   disabled={busy}
                   onClick={() => void action("refresh")}
                 >
-                  再次查询 {summary.refresh} 张
+                  再次查询 {summary.refresh} 项
                 </Button>
               )}
               {(batch.paused || summary.queued > 0) && (
@@ -365,7 +366,8 @@ export function FilingResultRows({
           <li key={`${item.asset_id}-${index}`} className="space-y-1.5 py-2.5">
             <div className="flex flex-wrap justify-between gap-2">
               <span className="font-medium">
-                第 {index + 1} 张{item.name ? ` · ${item.name}` : ""}
+                {item.name || item.asset_id}
+                {item.channel ? ` · ${item.channel}` : ""}
               </span>
               <span>
                 {filingItemLabel(item.state === "failed" ? (item.phase ?? item.state) : item.state)}
@@ -381,6 +383,7 @@ export function FilingResultRows({
               item.human_id &&
               item.image_id &&
               item.state === "failed" &&
+              item.can_replace !== false &&
               !item.can_retry && (
                 <Button
                   variant="ghost"
@@ -461,8 +464,8 @@ function summaryText(batch: FilingBatch) {
     [summary.removed, "已移除"],
   ] as const;
   return [
-    `${batch.items.length} 张`,
-    ...counts.filter(([count]) => count > 0).map(([count, label]) => `${count} 张${label}`),
+    `${batch.items.length} 项备案`,
+    ...counts.filter(([count]) => count > 0).map(([count, label]) => `${count} 项${label}`),
   ].join(" · ");
 }
 

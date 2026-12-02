@@ -466,6 +466,7 @@ export function LibraryView({
       <EnrollDialog
         asset={enrolling}
         humans={humans.humans ?? []}
+        channels={humans.filingChannels}
         onClose={() => setEnrolling(null)}
         onDone={(human) => {
           humans.upsert(human);
@@ -475,6 +476,7 @@ export function LibraryView({
       <FilingBatchDialog
         assets={batchAssets}
         humans={humans.humans ?? []}
+        channels={humans.filingChannels}
         onClose={() => setBatchAssets(null)}
         onAccepted={() => {
           setSelected([]);

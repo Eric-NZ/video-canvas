@@ -244,7 +244,7 @@ func TestAIChannelService_TestFilingDraftOnly(t *testing.T) {
 	}
 }
 
-// 本文件测试渠道的虚拟人像库（方舟备案）配置：保存与校验、全平台只允许一个渠道启用、只写的 AK/SK，
+// 本文件测试渠道的虚拟人像库（方舟备案）配置：保存与校验、允许方舟与 BytePlus 同时启用、只写的 AK/SK，
 // 以及真人库取备案目标（FilingTarget）时的「配齐才算可用」。
 
 // officialInput 是方舟国内站官方地址的渠道，虚拟人像库只对这类渠道开放。
@@ -326,17 +326,19 @@ func TestAIChannelService_UpdateFiling(t *testing.T) {
 		adminWantCode(t, err, errcode.ErrChannelInvalid.Code)
 	})
 
-	t.Run("全平台只允许一个渠道启用", func(t *testing.T) {
+	t.Run("允许方舟与 BytePlus 同时启用", func(t *testing.T) {
 		e := newAchEnv(t)
 		_, _ = e.svc.Create(ctx, officialInput())
 		other := officialInput()
 		other.Key, other.Name = "second", "第二个"
+		other.BaseURL = "https://ark.ap-southeast.bytepluses.com/api/v3"
 		_, _ = e.svc.Create(ctx, other)
 		if _, err := e.svc.Update(ctx, ChannelUpdateInput{Key: "main", Filing: filingOn("g"), ActorID: 5}); err != nil {
 			t.Fatal(err)
 		}
-		_, err := e.svc.Update(ctx, ChannelUpdateInput{Key: "second", Filing: filingOn("g2"), ActorID: 5})
-		adminWantCode(t, err, errcode.ErrChannelInvalid.Code)
+		if _, err := e.svc.Update(ctx, ChannelUpdateInput{Key: "second", Filing: filingOn("g2"), ActorID: 5}); err != nil {
+			t.Fatal(err)
+		}
 		// 已启用的渠道自己再保存不受影响
 		if _, err := e.svc.Update(ctx, ChannelUpdateInput{Key: "main", Filing: filingOn("g3"), ActorID: 5}); err != nil {
 			t.Fatal(err)

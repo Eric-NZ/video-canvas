@@ -68,6 +68,7 @@ func All() []any {
 		&AssetLibraryItem{},
 		&VirtualHuman{},
 		&VirtualHumanImage{},
+		&VirtualHumanImageFiling{},
 		&FilingBatch{},
 		&FilingBatchItem{},
 		&FilingBatchEvent{},

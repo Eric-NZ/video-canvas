@@ -112,7 +112,7 @@ func (s *VirtualHumanService) processFiling(ctx context.Context, img *model.Virt
 }
 
 func (s *VirtualHumanService) sendFiling(ctx context.Context, img *model.VirtualHumanImage) error {
-	target, file, err := s.prepareFiling(ctx, img.UserID, img.AssetID)
+	target, file, err := s.prepareFilingFor(ctx, img.UserID, img.AssetID, img.ChannelKey)
 	if err != nil {
 		return s.finishSubmission(ctx, img, "", &provider.FilingError{Code: "ConfigurationOrImage", Action: "CreateAsset"})
 	}
@@ -302,6 +302,29 @@ func setFilingDiagnostic(img *model.VirtualHumanImage, diagnostic *model.FilingD
 }
 
 func filingImageView(img model.VirtualHumanImage, asset *model.AssetView) model.VirtualHumanImageView {
+	view := singleFilingImageView(img, asset)
+	for _, job := range img.Filings {
+		channelView := singleFilingImageView(job, nil)
+		view.Filings = append(view.Filings, model.VirtualHumanChannelFilingView{
+			Channel: job.ChannelKey, Site: filingJobSite(job), Status: channelView.Status, Phase: channelView.Phase,
+			Error: channelView.Error, Diagnostic: channelView.Diagnostic, NextAt: channelView.NextAt, CanRefresh: channelView.CanRefresh,
+		})
+		if job.Status == model.FilingActive || job.Status == model.FilingPending && view.Status == model.FilingFailed {
+			view.Status, view.Phase, view.Error, view.Diagnostic = channelView.Status, channelView.Phase, channelView.Error, channelView.Diagnostic
+			view.NextAt, view.CanRefresh = channelView.NextAt, channelView.CanRefresh
+		}
+	}
+	return view
+}
+
+func filingJobSite(job model.VirtualHumanImage) string {
+	if job.FilingBaseURL == "" {
+		return ""
+	}
+	return provider.FilingSiteFor(job.FilingBaseURL).Name
+}
+
+func singleFilingImageView(img model.VirtualHumanImage, asset *model.AssetView) model.VirtualHumanImageView {
 	view := model.VirtualHumanImageView{ID: idcodec.ID(img.ID), Asset: asset, Status: img.Status, Error: img.Error, Phase: img.FilingPhase, CanRefresh: canRefreshFiling(img)}
 	if view.Phase == model.FilingSending {
 		view.Phase = model.FilingQueued
@@ -320,13 +343,18 @@ func filingImageView(img model.VirtualHumanImage, asset *model.AssetView) model.
 }
 
 // RefreshFilingImage 继续查询已暂停的提交结果。
-func (s *VirtualHumanService) RefreshFilingImage(ctx context.Context, userID, imageID uint64) (*model.VirtualHumanView, error) {
+func (s *VirtualHumanService) RefreshFilingImage(ctx context.Context, userID, imageID uint64, channels ...string) (*model.VirtualHumanView, error) {
 	img, err := s.loadImage(ctx, userID, imageID)
 	if err != nil {
 		return nil, err
 	}
-	if err := s.refreshFilingResult(ctx, img); err != nil {
-		return nil, err
+	for _, job := range imageFilingJobs(*img) {
+		if len(channels) > 0 && channels[0] != "" && job.ChannelKey != channels[0] {
+			continue
+		}
+		if err := s.refreshFilingResult(ctx, &job); err != nil {
+			return nil, err
+		}
 	}
 	return s.humanView(ctx, userID, img.HumanID)
 }
@@ -350,7 +378,7 @@ func filingBusyError() error {
 }
 
 func (s *VirtualHumanService) restartFiling(ctx context.Context, img *model.VirtualHumanImage) (*model.VirtualHumanView, error) {
-	target, _, err := s.prepareFiling(ctx, img.UserID, img.AssetID)
+	target, _, err := s.prepareFilingFor(ctx, img.UserID, img.AssetID, img.ChannelKey)
 	if err != nil {
 		return nil, err
 	}
@@ -375,10 +403,10 @@ func (s *VirtualHumanService) ReplaceFailedFilingImage(ctx context.Context, user
 	if err != nil {
 		return nil, err
 	}
-	if image.Status != model.FilingFailed || image.AssetID == assetID {
+	if len(image.Filings) > 1 || image.Status != model.FilingFailed || image.AssetID == assetID {
 		return nil, errcode.ErrVirtualHumanRetryInvalid.WithMsg("请选择一张新图片替换备案失败的图片")
 	}
-	target, _, err := s.prepareFiling(ctx, userID, assetID)
+	target, _, err := s.prepareFilingFor(ctx, userID, assetID, image.ChannelKey)
 	if err != nil {
 		return nil, err
 	}
@@ -387,6 +415,9 @@ func (s *VirtualHumanService) ReplaceFailedFilingImage(ctx context.Context, user
 	saved, err := s.workflow.Store.SaveFiling(ctx, image, true)
 	if errors.Is(err, repository.ErrDuplicate) {
 		return nil, errcode.ErrVirtualHumanImageDup
+	}
+	if errors.Is(err, repository.ErrFilingChanged) {
+		return nil, filingRemovalError(err)
 	}
 	if err != nil {
 		return nil, err

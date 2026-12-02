@@ -420,6 +420,7 @@ function AssetList({ items }: { items: AssetItem[] }) {
             <EnrollDialog
               asset={enrolling}
               humans={humans.humans ?? []}
+              channels={humans.filingChannels}
               onClose={() => setEnrolling(null)}
               onDone={(human) => {
                 humans.upsert(human);
@@ -541,6 +542,7 @@ function AssetList({ items }: { items: AssetItem[] }) {
       <FilingBatchDialog
         assets={batchAssets}
         humans={humans.humans ?? []}
+        channels={humans.filingChannels}
         onClose={() => setBatchAssets(null)}
         onAccepted={() => {
           ui.setMulti(false);

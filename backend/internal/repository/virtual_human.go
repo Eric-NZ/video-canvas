@@ -79,7 +79,7 @@ func (r *VirtualHumanRepository) CreateHumanWithImage(ctx context.Context, h *mo
 			}
 			return err
 		}
-		return nil
+		return tx.createImageFilings(img)
 	})
 }
 
@@ -90,7 +90,7 @@ func (r *VirtualHumanRepository) DeleteHuman(ctx context.Context, userID, id uin
 			return err
 		}
 		for _, img := range images {
-			if err := tx.DeleteImage(ctx, userID, img.ID, img.FilingRevision); err != nil {
+			if err := tx.DeleteImageWithFilings(ctx, &img); err != nil {
 				return err
 			}
 		}
@@ -118,6 +118,9 @@ func (r *VirtualHumanRepository) lockHuman(userID, id uint64) error {
 func (r *VirtualHumanRepository) ListImages(ctx context.Context, userID uint64) ([]model.VirtualHumanImage, error) {
 	var rows []model.VirtualHumanImage
 	err := r.db.WithContext(ctx).Where("user_id = ?", userID).Order("human_id ASC, sort ASC, id ASC").Find(&rows).Error
+	if err == nil {
+		err = r.attachImageFilings(ctx, userID, rows)
+	}
 	return rows, err
 }
 
@@ -125,6 +128,9 @@ func (r *VirtualHumanRepository) ListImages(ctx context.Context, userID uint64) 
 func (r *VirtualHumanRepository) ListImagesByHuman(ctx context.Context, userID, humanID uint64) ([]model.VirtualHumanImage, error) {
 	var rows []model.VirtualHumanImage
 	err := r.db.WithContext(ctx).Where("user_id = ? AND human_id = ?", userID, humanID).Order("sort ASC, id ASC").Find(&rows).Error
+	if err == nil {
+		err = r.attachImageFilings(ctx, userID, rows)
+	}
 	return rows, err
 }
 
@@ -134,7 +140,11 @@ func (r *VirtualHumanRepository) GetImage(ctx context.Context, userID, id uint64
 	if err := r.db.WithContext(ctx).Where("id = ? AND user_id = ?", id, userID).First(&img).Error; err != nil {
 		return nil, translate(err)
 	}
-	return &img, nil
+	rows := []model.VirtualHumanImage{img}
+	if err := r.attachImageFilings(ctx, userID, rows); err != nil {
+		return nil, err
+	}
+	return &rows[0], nil
 }
 
 // GetImageByAsset 按 user_id + asset_id 查询图片，不在真人库里返回 ErrNotFound。
@@ -143,11 +153,22 @@ func (r *VirtualHumanRepository) GetImageByAsset(ctx context.Context, userID, as
 	if err := r.db.WithContext(ctx).Where("user_id = ? AND asset_id = ?", userID, assetID).First(&img).Error; err != nil {
 		return nil, translate(err)
 	}
-	return &img, nil
+	rows := []model.VirtualHumanImage{img}
+	if err := r.attachImageFilings(ctx, userID, rows); err != nil {
+		return nil, err
+	}
+	return &rows[0], nil
 }
 
 // UpdateImageFiling 写回一张图片的备案结果（渠道、方舟素材 ID、状态、失败原因），不存在返回 ErrNotFound。
 func (r *VirtualHumanRepository) UpdateImageFiling(ctx context.Context, img *model.VirtualHumanImage) error {
+	if img.FilingID != 0 {
+		saved, err := r.SaveFiling(ctx, img, false)
+		if err == nil && !saved {
+			return ErrNotFound
+		}
+		return err
+	}
 	res := r.db.WithContext(ctx).Model(&model.VirtualHumanImage{}).Where("id = ? AND user_id = ?", img.ID, img.UserID).
 		Updates(map[string]any{"channel_key": img.ChannelKey, "ark_asset_id": img.ArkAssetID, "status": img.Status, "error": img.Error})
 	if res.Error != nil {
@@ -235,7 +256,10 @@ func (r *VirtualHumanRepository) CreateImageInHuman(ctx context.Context, img *mo
 		for _, row := range rows {
 			img.Sort = max(img.Sort, row.Sort+1)
 		}
-		return tx.db.Create(img).Error
+		if err := tx.db.Create(img).Error; err != nil {
+			return err
+		}
+		return tx.createImageFilings(img)
 	})
 	if err != nil && isUniqueViolation(err) {
 		return ErrDuplicate

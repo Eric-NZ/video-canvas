@@ -39,7 +39,9 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/compone
 import { Input } from "@/components/ui/input";
 import { humanOfAsset, validateHumanName } from "@/utils/virtual-human/virtual-human";
 
+import { filingChannelLabel } from "./filing-channel-picker";
 import { FilingStatus } from "./filing-status";
+import type { FilingChannelOption } from "@/api/virtual-human/type";
 import { FilingBatchDialog } from "./filing-batch-dialog";
 
 /** 待确认的移除：整个真人，或其中一张图片 */
@@ -60,6 +62,7 @@ export function HumanDetailDialog({
   human,
   humans,
   filingReady,
+  channels = [],
   onClose,
   onChange,
   onRemoved,
@@ -70,6 +73,7 @@ export function HumanDetailDialog({
   human: VirtualHumanDto | null;
   humans: VirtualHumanDto[];
   filingReady: boolean;
+  channels?: FilingChannelOption[];
   onClose: () => void;
   onChange: (human: VirtualHumanDto) => void;
   onRemoved: (id: string) => void;
@@ -90,6 +94,7 @@ export function HumanDetailDialog({
               human={shown}
               humans={humans}
               filingReady={filingReady}
+              channels={channels}
               onClose={onClose}
               onChange={onChange}
               onRemoved={onRemoved}
@@ -108,6 +113,7 @@ function HumanDetail({
   human,
   humans,
   filingReady,
+  channels = [],
   onClose,
   onChange,
   onRemoved,
@@ -118,6 +124,7 @@ function HumanDetail({
   human: VirtualHumanDto;
   humans: VirtualHumanDto[];
   filingReady: boolean;
+  channels?: FilingChannelOption[];
   onClose: () => void;
   onChange: (human: VirtualHumanDto) => void;
   onRemoved: (id: string) => void;
@@ -211,9 +218,14 @@ function HumanDetail({
               usedBy={refsOf(image.id).length}
               busy={busy}
               filingReady={filingReady}
-              onRetry={() => void run(`retry-${image.id}`, () => retryVirtualHumanImage(image.id))}
+              channels={channels}
+              onRetry={(channel) =>
+                void run(`retry-${image.id}`, () => retryVirtualHumanImage(image.id, channel))
+              }
               onReplace={() => setReplacing(image.id)}
-              onRefresh={() => void run(`refresh-${image.id}`, () => refreshFilingImage(image.id))}
+              onRefresh={(channel) =>
+                void run(`refresh-${image.id}`, () => refreshFilingImage(image.id, channel))
+              }
               onCover={() =>
                 void run(`cover-${image.id}`, () => setVirtualHumanCover(human.id, image.id))
               }
@@ -287,6 +299,7 @@ function HumanDetail({
           assets={batchAssets}
           humans={humans}
           fixedHuman={human}
+          channels={channels}
           onClose={() => setBatchAssets(null)}
           onAccepted={onBatchAccepted}
           onDone={(batch) => {
@@ -349,6 +362,7 @@ function ImageTile({
   usedBy,
   busy,
   filingReady,
+  channels,
   onRetry,
   onReplace,
   onRefresh,
@@ -360,17 +374,19 @@ function ImageTile({
   usedBy: number;
   busy: string | null;
   filingReady: boolean;
-  onRetry: () => void;
+  channels: FilingChannelOption[];
+  onRetry: (channel?: string) => void;
   onReplace: () => void;
-  onRefresh: () => void;
+  onRefresh: (channel?: string) => void;
   onCover: () => void;
   onRemove: () => void;
 }) {
+  const hasFilings = Boolean(image.filings?.length);
   const canRefresh = image.canRefresh ?? (image.phase === "confirmation_pending" && !image.nextAt);
   const diagnostic = image.diagnostic;
   const canCopy =
     diagnostic && (diagnostic.code || diagnostic.request_id || diagnostic.reference_id);
-  const copyDiagnostic = async () => {
+  const copyDiagnostic = async (diagnostic: VirtualHumanImageDto["diagnostic"]) => {
     if (!diagnostic) return;
     const text = [
       diagnostic.message,
@@ -404,7 +420,7 @@ function ImageTile({
         />
       </div>
       <div className="grid gap-1.5 p-2">
-        {(diagnostic?.message || image.error) && (
+        {!hasFilings && (diagnostic?.message || image.error) && (
           <p
             className={
               image.status === "failed"
@@ -415,51 +431,113 @@ function ImageTile({
             {diagnostic?.message || image.error}
           </p>
         )}
-        {(diagnostic?.code || diagnostic?.request_id) && (
+        {!hasFilings && (diagnostic?.code || diagnostic?.request_id) && (
           <p className="text-muted-foreground text-xs break-all">
             {[diagnostic.code, diagnostic.request_id && `RequestId ${diagnostic.request_id}`]
               .filter(Boolean)
               .join(" · ")}
           </p>
         )}
+        {image.filings?.map((filing) => {
+          const target = channels.find(({ key }) => key === filing.channel);
+          return (
+            <div key={filing.channel} className="grid gap-1">
+              <div className="flex flex-wrap items-center gap-1.5 text-xs">
+                <span>{filingChannelLabel(filing.site || target?.site || "", filing.channel)}</span>
+                <FilingStatus status={filing.status} phase={filing.phase} />
+              </div>
+              {(filing.diagnostic?.message || filing.error) && (
+                <p className="text-muted-foreground text-xs">
+                  {filing.diagnostic?.message || filing.error}
+                </p>
+              )}
+              <div className="flex flex-wrap gap-1">
+                {filing.status === "failed" && target && (
+                  <Button
+                    size="xs"
+                    variant="outline"
+                    disabled={busy !== null}
+                    onClick={() => onRetry(filing.channel)}
+                  >
+                    重新提交
+                  </Button>
+                )}
+                {filing.canRefresh && (
+                  <Button
+                    size="xs"
+                    variant="outline"
+                    disabled={busy !== null}
+                    onClick={() => onRefresh(filing.channel)}
+                  >
+                    再次查询
+                  </Button>
+                )}
+                {filing.diagnostic && (
+                  <Button
+                    size="xs"
+                    variant="ghost"
+                    onClick={() => void copyDiagnostic(filing.diagnostic)}
+                  >
+                    复制诊断
+                  </Button>
+                )}
+              </div>
+            </div>
+          );
+        })}
+        {channels
+          .filter(({ key }) => !image.filings?.some(({ channel }) => channel === key))
+          .map(({ key, site }) => (
+            <div key={key} className="flex flex-wrap items-center gap-1.5 text-xs">
+              <span>{filingChannelLabel(site, key)} · 未提交</span>
+              <Button
+                size="xs"
+                variant="outline"
+                disabled={busy !== null}
+                onClick={() => onRetry(key)}
+              >
+                提交备案
+              </Button>
+            </div>
+          ))}
         {usedBy > 0 && <p className="text-muted-foreground text-[11px]">{usedBy} 张角色卡在用</p>}
         <div className="flex flex-wrap gap-1">
-          {canRefresh && (
+          {!hasFilings && canRefresh && (
             <Button
               size="xs"
               variant="outline"
               className="rounded-full"
               disabled={busy !== null}
-              onClick={onRefresh}
+              onClick={() => onRefresh()}
             >
               {busy === `refresh-${image.id}` ? <Loader2 className="animate-spin" /> : <RotateCw />}
               再次查询
             </Button>
           )}
-          {canCopy && (
+          {!hasFilings && canCopy && (
             <Button
               size="xs"
               variant="ghost"
               className="rounded-full"
-              onClick={() => void copyDiagnostic()}
+              onClick={() => void copyDiagnostic(diagnostic)}
             >
               复制诊断
             </Button>
           )}
-          {image.status === "failed" && (
+          {!hasFilings && image.status === "failed" && (
             <Button
               size="xs"
               variant="outline"
               className="rounded-full"
               disabled={!filingReady || busy !== null}
               title={filingReady ? undefined : "管理员尚未配置虚拟人像库"}
-              onClick={onRetry}
+              onClick={() => onRetry()}
             >
               {busy === `retry-${image.id}` ? <Loader2 className="animate-spin" /> : <RotateCw />}
               重新提交
             </Button>
           )}
-          {image.status === "failed" && (
+          {image.status === "failed" && (image.filings?.length ?? 0) <= 1 && (
             <Button
               size="xs"
               variant="outline"
@@ -486,7 +564,12 @@ function ImageTile({
             size="xs"
             variant="ghost"
             className="text-destructive hover:text-destructive rounded-full"
-            disabled={busy !== null || (image.status === "pending" && !!image.phase)}
+            disabled={
+              busy !== null ||
+              [image, ...(image.filings ?? [])].some(
+                ({ status, phase }) => status === "pending" && !!phase,
+              )
+            }
             onClick={onRemove}
           >
             移除

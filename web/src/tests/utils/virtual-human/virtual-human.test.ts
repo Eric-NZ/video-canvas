@@ -75,6 +75,17 @@ describe("shouldPoll：有图片审核中才轮询", () => {
     expect(shouldPoll([])).toBe(false);
   });
 
+  test("方舟已可用时继续查询同一张图的 BytePlus 备案", () => {
+    const item = human("a", ["active"]);
+    item.images[0]!.filings = [
+      { channel: "ark", site: "cn-beijing", status: "active" },
+      { channel: "byteplus", site: "ap-southeast-1", status: "pending", phase: "processing" },
+    ];
+    expect(shouldPoll([item])).toBe(true);
+    item.images[0]!.filings[1]!.status = "active";
+    expect(shouldPoll([item])).toBe(false);
+  });
+
   test("对账暂停后停止轮询，恢复查询后继续", () => {
     const item = human("a", ["pending"]);
     item.images[0]!.phase = "confirmation_pending";
