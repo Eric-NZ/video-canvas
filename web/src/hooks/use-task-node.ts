@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { Position, addEdge, useNodeConnections, useNodesData, useReactFlow } from "@xyflow/react";
 import { toast } from "sonner";
 
 import type { GenerationOp, ModelInfo } from "@/api/model/type";
 import type { NodeCardHandle } from "@/components/canvas";
+import { useNodeExtensions } from "@/components/canvas-editor/extensions";
 import type { PromptMentionSource, RefSource } from "@/components/canvas/prompt-mention";
 import type { ManualRef, RefItem, UploadKind } from "@/components/canvas/ref-strip";
 import type { AssetChoice } from "@/components/canvas/video-param-panel";
@@ -55,6 +56,8 @@ const SINGLE_HANDLES: NodeCardHandle[] = [
   { type: "source", position: Position.Right },
 ];
 
+const subscribeWithoutPrompt = () => () => {};
+
 /** 画布节点摊成引用条 / @ 菜单认的素材信息 */
 const toRefSource = (node: Pick<CanvasNode, "id" | "data">): RefSource => ({
   id: node.id,
@@ -98,7 +101,18 @@ export function useTaskNode(
   const caps = model?.capabilities;
 
   // ---- 参数、生成方式与上游连线 ----
-  const params = useMemo(() => readParams(data), [data]);
+  const { promptEditing } = useNodeExtensions();
+  const readPrompt = useCallback(() => promptEditing?.read(id), [id, promptEditing]);
+  const collaborationPrompt = useSyncExternalStore(
+    promptEditing?.subscribe ?? subscribeWithoutPrompt,
+    readPrompt,
+    readPrompt,
+  );
+  const params = useMemo(() => {
+    const current = readParams(data);
+    if (collaborationPrompt !== undefined) current.prompt = collaborationPrompt;
+    return current;
+  }, [data, collaborationPrompt]);
   const resolvedAspect = paramAspect(caps, params);
   const aspect = modelsStatus === "ready" ? resolvedAspect : sharedParamAspect(data);
   const frameAspect =
@@ -428,12 +442,13 @@ export function useTaskNode(
   const setPrompt = useCallback(
     (prompt: string) => {
       setSubmitError(null);
+      if (promptEditing) return promptEditing.write(id, prompt);
       updateNodeData(id, (node) => ({
         prompt,
         params: { ...node.data.params, prompt },
       }));
     },
-    [id, updateNodeData],
+    [id, promptEditing, updateNodeData],
   );
 
   const setParam = useCallback(

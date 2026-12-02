@@ -10,9 +10,129 @@ import (
 	"gorm.io/datatypes"
 	"gorm.io/gorm"
 
+	"video-canvas/internal/agent/canvasgraph"
 	"video-canvas/internal/model"
 	"video-canvas/internal/repository"
 )
+
+func TestCanvasCollaborationAgentGenerationTracksInputs(t *testing.T) {
+	for _, scenario := range []struct {
+		name, id, field, value string
+		blocked                bool
+	}{
+		{name: "target move", id: "image", field: "position", value: `{"x":42,"y":9}`},
+		{name: "target prompt", id: "image", field: "data.prompt", value: `"新提示词"`, blocked: true},
+		{name: "upstream text", id: "script", field: "data.text", value: `"新正文"`, blocked: true},
+	} {
+		t.Run(scenario.name, func(t *testing.T) {
+			const payload = `{"nodes":[{"id":"image","type":"canvas","position":{"x":0,"y":0},"data":{"kind":"image","label":"图片","model":"image-v1","prompt":"旧提示词"}},{"id":"script","type":"canvas","position":{"x":0,"y":0},"data":{"kind":"script","label":"文本","text":"旧正文"}}],"edges":[{"id":"input","source":"script","target":"image"}]}`
+			db, canvas, owner, _, _, project := newCollaborationFixtureWithPayload(t, payload)
+			if err := db.AutoMigrate(&model.GenerationTaskEvent{}); err != nil {
+				t.Fatal(err)
+			}
+			graph, err := canvasgraph.Parse([]byte(payload))
+			if err != nil {
+				t.Fatal(err)
+			}
+			source, err := canvasgraph.Generation(graph, "image")
+			if err != nil {
+				t.Fatal(err)
+			}
+			batch := collaborationEdit(project, "parallel-edit", scenario.field, scenario.value)
+			batch.Changes[0].ID = scenario.id
+			if receipt, err := canvas.Commit(t.Context(), owner, project.ID, batch); err != nil || len(receipt.Changes) != 1 {
+				t.Fatalf("并行编辑失败: %+v, %v", receipt, err)
+			}
+			task := &model.GenerationTask{UserID: owner, CanvasProjectID: &project.ID, NodeID: "image", Kind: "image", ModelKey: "image-v1", Provider: "test",
+				Status: model.TaskPending, AgentRunID: 101, CollaborationEpoch: project.CollaborationEpoch, CollaborationInputRevision: project.Revision,
+				AgentInputFingerprint: source.InputFingerprint(), InputJSON: datatypes.JSON(`{"prompt":"旧输入"}`), ConfigSnapshot: datatypes.JSON(`{}`)}
+			inserted, err := repository.NewGenerationTaskRepository(db).InsertTask(t.Context(), task)
+			if scenario.blocked && !errors.Is(err, repository.ErrCanvasCollaborationInput) || !scenario.blocked && (err != nil || !inserted) {
+				t.Fatalf("按生成依赖决定是否提交: inserted=%v, err=%v", inserted, err)
+			}
+		})
+	}
+}
+
+func TestCanvasCollaborationBrowserGenerationRejectsStaleDependencies(t *testing.T) {
+	const payload = `{"nodes":[{"id":"node","type":"canvas","position":{"x":0,"y":0},"data":{"kind":"image","label":"图片"}},{"id":"script","type":"canvas","position":{"x":0,"y":0},"data":{"kind":"script","label":"文本","text":"原正文"}}],"edges":[{"id":"input","source":"script","target":"node"}]}`
+	for _, scenario := range []struct {
+		name  string
+		after bool
+		edge  bool
+		prune bool
+	}{{"确认前修改上游", false, false, false}, {"确认后修改上游", true, false, false}, {"确认前删除连线", false, true, false}, {"确认后删除连线", true, true, false}, {"删除连线的历史已裁剪", true, true, true}} {
+		t.Run(scenario.name, func(t *testing.T) {
+			ctx := t.Context()
+			db, canvas, owner, _, _, project := newCollaborationFixtureWithPayload(t, payload)
+			if err := db.AutoMigrate(&model.GenerationTaskEvent{}); err != nil {
+				t.Fatal(err)
+			}
+			confirm := collaborationEdit(project, "guarded-confirm", "data.generationInput", `{"model":"image-v1","input":{"prompt":"原正文"}}`)
+			confirm.GuardGenerationInputs = true
+			update := collaborationEdit(project, "change-upstream", "data.text", `"新正文"`)
+			update.Changes[0].ID = "script"
+			if scenario.edge {
+				update.Changes = []repository.CanvasCollaborationChange{{Kind: "edge", ID: "input", Action: "delete"}}
+			}
+			change := func() {
+				t.Helper()
+				if result, err := canvas.Commit(ctx, owner, project.ID, update); err != nil || len(result.Changes) != 1 {
+					t.Fatalf("修改输入失败: %+v %v", result, err)
+				}
+			}
+			if !scenario.after {
+				change()
+			}
+			result, err := canvas.Commit(ctx, owner, project.ID, confirm)
+			if !scenario.after {
+				if err != nil || len(result.Conflicts) != 1 || len(result.Changes) != 0 {
+					t.Fatalf("旧输入不能确认: %+v %v", result, err)
+				}
+				return
+			}
+			if err != nil || len(result.Changes) != 1 {
+				t.Fatalf("当前输入确认失败: %+v %v", result, err)
+			}
+			change()
+			if scenario.prune {
+				if err := db.Where("canvas_id = ? AND revision > ?", project.ID, result.Revision).Delete(&model.CanvasCollaborationEvent{}).Error; err != nil {
+					t.Fatal(err)
+				}
+			}
+			task := &model.GenerationTask{UserID: owner, CanvasProjectID: &project.ID, NodeID: "node", Kind: "image", ModelKey: "image-v1", Provider: "test",
+				Status: model.TaskPending, CollaborationEpoch: result.Epoch, CollaborationInputRevision: result.Revision,
+				InputJSON: datatypes.JSON(`{"prompt":"原正文"}`), ConfigSnapshot: datatypes.JSON(`{}`)}
+			if inserted, err := repository.NewGenerationTaskRepository(db).InsertTask(ctx, task); inserted || !errors.Is(err, repository.ErrCanvasCollaborationInput) {
+				t.Fatalf("确认后改变生成依赖应拒绝创建任务: %v %v", inserted, err)
+			}
+		})
+	}
+}
+
+func TestCanvasCollaborationBrowserGenerationIgnoresPosition(t *testing.T) {
+	db, canvas, owner, _, _, project := newCollaborationFixtureWithPayload(t, imageCollaborationFixture)
+	ctx := t.Context()
+	if err := db.AutoMigrate(&model.GenerationTaskEvent{}); err != nil {
+		t.Fatal(err)
+	}
+	confirm := collaborationEdit(project, "confirm-position-independent", "data.generationInput", `{"model":"image-v1","input":{"prompt":"原稿"}}`)
+	confirm.GuardGenerationInputs = true
+	result, err := canvas.Commit(ctx, owner, project.ID, confirm)
+	if err != nil || len(result.Changes) != 1 {
+		t.Fatalf("确认生成输入: %+v %v", result, err)
+	}
+	move := collaborationEdit(project, "move-after-confirm", "position", `{"x":100,"y":42}`)
+	if moved, err := canvas.Commit(ctx, owner, project.ID, move); err != nil || len(moved.Changes) != 1 {
+		t.Fatalf("移动目标: %+v %v", moved, err)
+	}
+	task := &model.GenerationTask{UserID: owner, CanvasProjectID: &project.ID, NodeID: "node", Kind: "image", ModelKey: "image-v1", Provider: "test",
+		Status: model.TaskPending, CollaborationEpoch: result.Epoch, CollaborationInputRevision: result.Revision,
+		InputJSON: datatypes.JSON(`{"prompt":"原稿"}`), ConfigSnapshot: datatypes.JSON(`{}`)}
+	if inserted, err := repository.NewGenerationTaskRepository(db).InsertTask(ctx, task); !inserted || err != nil {
+		t.Fatalf("移动不应使已经确认的输入失效: %v %v", inserted, err)
+	}
+}
 
 func TestCanvasCollaborationCandidateBatch(t *testing.T) {
 	db, canvas, owner, _, _, project := newCollaborationFixture(t)
