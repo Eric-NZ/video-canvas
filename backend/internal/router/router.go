@@ -172,6 +172,8 @@ func New(mode, jwtSecret string, h Handlers) *gin.Engine {
 			registerCanvasAutomation(v1, canvas, collab, h.GenerationTask, h.UserState, canvasSecret)
 			canvas.POST("/:id/collaboration/ops", collab.Commit)
 			canvas.GET("/:id/collaboration/ops/:opId", collab.ReceiptStatus)
+			canvas.GET("/:id/collaboration/agent-suggestions", collab.AgentSuggestions)
+			canvas.POST("/:id/collaboration/agent-suggestions/:suggestionId", collab.DecideAgentSuggestion)
 			canvas.POST("/:id/collaboration/undo", collab.Undo)
 			canvas.GET("/:id/collaboration/events", collab.Replay)
 			canvas.GET("/:id/collaboration/tasks", collab.TaskSummaries)

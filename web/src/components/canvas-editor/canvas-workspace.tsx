@@ -8,6 +8,7 @@ import { cn } from "@/lib/utils";
 import { useSettingsStore } from "@/store";
 import type { CanvasEdge, FlowNode } from "@/types";
 
+import { CutEditorProvider } from "./cut-editor";
 import { CANVAS_MIN_ZOOM, canvasEdgeTypes, canvasNodeTypes } from "./renderers";
 
 export function CanvasWorkspace({
@@ -25,7 +26,7 @@ export function CanvasWorkspace({
         data-canvas-root
         className="bg-canvas relative h-full min-w-0 flex-1 overflow-hidden"
       >
-        {children}
+        <CutEditorProvider>{children}</CutEditorProvider>
       </div>
       {aside}
     </div>
