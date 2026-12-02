@@ -200,7 +200,7 @@ func (s *AIChannelService) InitializeFilingGroup(ctx context.Context, key string
 	if !provider.IsOfficialFilingHost(ch.BaseURL) {
 		return nil, errcode.ErrChannelInvalid.WithMsg("虚拟人像库只支持方舟或 BytePlus 官方渠道")
 	}
-	target, err := s.filingDraftTarget(ctx, key, FilingTestInput{BaseURL: ch.BaseURL, ProjectName: f.ProjectName})
+	target, err := s.filingDraftTarget(ctx, key, FilingTestInput{BaseURL: ch.BaseURL, GroupID: f.GroupID, ProjectName: f.ProjectName})
 	if err != nil {
 		return nil, err
 	}

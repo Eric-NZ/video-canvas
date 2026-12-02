@@ -45,12 +45,16 @@ func TestAIChannelService_InitializeFilingGroup(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		created := 0
+		created, listed := 0, 0
 		catalog := filingGroupCatalogStub{
 			filingGroupReaderFunc: func(_ context.Context, target provider.FilingTarget) (provider.FilingGroup, error) {
+				if target.GroupID != "group-reused" {
+					t.Fatalf("核验应使用已选定的素材组 ID，实际为 %q", target.GroupID)
+				}
 				return provider.FilingGroup{ID: target.GroupID, Name: "video-canvas-main", Type: "AIGC", Project: "studio"}, nil
 			},
 			list: func(_ provider.FilingTarget, groupType, _ string) (provider.FilingGroupPage, error) {
+				listed++
 				if groupType != "AIGC" {
 					t.Fatal("初始化应查询 AIGC 组")
 				}
@@ -69,6 +73,10 @@ func TestAIChannelService_InitializeFilingGroup(t *testing.T) {
 		view, err := env.svc.Get(ctx, channel.Key)
 		if err != nil || view.Filing.GroupID != "group-reused" || view.Filing.ProjectName != "studio" {
 			t.Fatalf("组 ID 未写回: %+v, %v", view, err)
+		}
+		result, err = env.svc.InitializeFilingGroup(ctx, channel.Key)
+		if err != nil || result.Group == nil || result.Group.ID != "group-reused" || result.Created || created != 0 || listed != 1 {
+			t.Fatalf("重新初始化应核验已绑定的组: %+v, %v, created=%d, listed=%d", result, err, created, listed)
 		}
 	})
 
