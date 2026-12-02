@@ -63,28 +63,22 @@ type AIChannelModels interface {
 // AIChannelService 管理渠道：创建 / 更新 / 详情 / 列表 / 删除、设置 Key 与 Secret Key、渠道顺序、拉取并导入模型。
 // 渠道只管连接信息（地址、请求头、限流）；协议在模型里选。写操作只有 super_admin 能调（由路由的中间件保证），拉取与导入模型 admin 也能调。
 type AIChannelService struct {
-	repo     AIChannelRepo
-	secrets  AIChannelSecrets
-	models   AIChannelModels
-	lister   provider.ModelLister
-	audit    AIAuditWriter
-	notifier RegistryNotifier
-	genKey   func() string // 生成渠道 key，测试里可替换
-
-	// filingGroups 用来在素材组还没创建时调方舟 CreateAssetGroup；nil 表示不自动建（只有测试会这样）。
-	filingGroups FilingGroupCreator
-	// filingMu 串行化素材组创建：同一进程里并发请求看到 group_id 为空时，只让一个去建，其余等它写回。
-	filingMu sync.Mutex
+	repo          AIChannelRepo
+	secrets       AIChannelSecrets
+	models        AIChannelModels
+	lister        provider.ModelLister
+	audit         AIAuditWriter
+	notifier      RegistryNotifier
+	genKey        func() string // 生成渠道 key，测试里可替换
+	filing        FilingGroupCatalog
+	filingCreator provider.FilingGroupCreator
+	filingMu      sync.Mutex
 }
 
-// NewAIChannelService 创建渠道服务。notifier 为 nil 时不刷新 Registry（只有测试会这样）；
-// filingGroups 为 nil 时不会自动创建虚拟人像库素材组（测试里用假实现，生产传 arkasset 客户端）。
+// NewAIChannelService 创建渠道服务。notifier 为 nil 时不刷新 Registry（只有测试会这样）。
 func NewAIChannelService(repo AIChannelRepo, secrets AIChannelSecrets, models AIChannelModels, lister provider.ModelLister,
-	audit AIAuditWriter, notifier RegistryNotifier, filingGroups FilingGroupCreator) *AIChannelService {
-	return &AIChannelService{
-		repo: repo, secrets: secrets, models: models, lister: lister, audit: audit, notifier: notifier,
-		genKey: randomChannelKey, filingGroups: filingGroups,
-	}
+	audit AIAuditWriter, notifier RegistryNotifier) *AIChannelService {
+	return &AIChannelService{repo: repo, secrets: secrets, models: models, lister: lister, audit: audit, notifier: notifier, genKey: randomChannelKey}
 }
 
 // 渠道字段的长度限制，与 ai_channels 的列宽一致。

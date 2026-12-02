@@ -287,6 +287,7 @@ export function LibraryAssetCard({
   onRemove,
   onEnroll,
   humanName,
+  filingLabel,
   select,
   natural,
 }: {
@@ -300,6 +301,7 @@ export function LibraryAssetCard({
   onEnroll?: () => void;
   /** 图片已在真人库里时所属真人的名字，显示成角标 */
   humanName?: string | null;
+  filingLabel?: string;
   select?: CardSelect;
 }) {
   const { asset } = item;
@@ -335,7 +337,9 @@ export function LibraryAssetCard({
       {humanName && !select && (
         <span className={cn(CHIP, "pointer-events-none absolute top-2 left-2 max-w-[70%]")}>
           <UserRound className="size-3 shrink-0" />
-          <span className="truncate">真人 · {humanName}</span>
+          <span className="truncate">
+            {filingLabel ?? "真人"} · {humanName}
+          </span>
         </span>
       )}
       <span className="from-cover-scrim text-cover-foreground pointer-events-none absolute inset-x-0 bottom-0 bg-linear-to-t to-transparent px-2.5 pt-7 pb-2 text-xs">

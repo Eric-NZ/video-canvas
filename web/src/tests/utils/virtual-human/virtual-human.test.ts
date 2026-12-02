@@ -6,6 +6,7 @@ import type { AssetItem } from "@/utils/drama/assets";
 import {
   enrollTarget,
   filterHumans,
+  filingLabel,
   humanCounts,
   humanOfAsset,
   humanPickGroups,
@@ -72,6 +73,21 @@ describe("shouldPoll：有图片审核中才轮询", () => {
     expect(shouldPoll([human("a", ["active", "pending"])])).toBe(true);
     expect(shouldPoll([human("a", ["active", "failed"])])).toBe(false);
     expect(shouldPoll([])).toBe(false);
+  });
+
+  test("对账暂停后停止轮询，恢复查询后继续", () => {
+    const item = human("a", ["pending"]);
+    item.images[0]!.phase = "confirmation_pending";
+    expect(shouldPoll([item])).toBe(false);
+    item.images[0]!.nextAt = "2026-12-01T00:00:00Z";
+    expect(shouldPoll([item])).toBe(true);
+  });
+
+  test("区分提交失败和方舟处理失败，兼容旧记录", () => {
+    expect(filingLabel("failed", "submission_failed")).toBe("提交失败");
+    expect(filingLabel("failed", "processing_failed")).toBe("处理失败");
+    expect(filingLabel("pending", "processing")).toBe("方舟处理中");
+    expect(filingLabel("failed")).toBe("失败");
   });
 });
 

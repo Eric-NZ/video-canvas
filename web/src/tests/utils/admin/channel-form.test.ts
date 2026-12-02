@@ -9,12 +9,33 @@ import {
   emptyChannelForm,
   filingSiteOf,
   isOfficialFilingHost,
+  patchChannelForm,
   showFilingSwitch,
   formatLoad,
   formatRateLimit,
   MAX_CHANNEL_HEADERS,
   type ChannelFormState,
 } from "@/utils/admin/channel-form";
+
+test("切换备案项目或站点后清除旧素材组", () => {
+  const form = {
+    ...emptyChannelForm(),
+    baseUrl: "https://ark.cn-beijing.volces.com/api/v3",
+    filingGroupId: "group-original",
+  };
+  expect(patchChannelForm(form, { filingProjectName: "default" }).filingGroupId).toBe(
+    "group-original",
+  );
+  expect(patchChannelForm(form, { filingProjectName: "studio" }).filingGroupId).toBe("");
+  expect(
+    patchChannelForm(form, { baseUrl: "https://ark.ap-southeast.bytepluses.com/api/v3" })
+      .filingGroupId,
+  ).toBe("");
+  expect(
+    patchChannelForm(form, { filingProjectName: "studio", filingGroupId: "group-studio" })
+      .filingGroupId,
+  ).toBe("group-studio");
+});
 
 const view = (extra: Partial<ChannelView> = {}): ChannelView => ({
   key: "openai-main",
@@ -50,6 +71,7 @@ describe("emptyChannelForm", () => {
       maxConcurrency: "",
       maxRunning: "",
       filingEnabled: false,
+      filingGroupId: "",
       filingProjectName: "",
     });
   });
@@ -66,6 +88,7 @@ describe("channelFormFromView", () => {
       maxConcurrency: "",
       maxRunning: "",
       filingEnabled: false,
+      filingGroupId: "",
       filingProjectName: "",
     });
   });
@@ -294,27 +317,29 @@ describe("虚拟人像库配置", () => {
   test("视图 → 表单：带上虚拟人像库；旧后端没有 filing 时按未启用", () => {
     const form = channelFormFromView(view({ filing }));
     expect(form.filingEnabled).toBe(true);
+    expect(form.filingGroupId).toBe("group-1");
     expect(form.filingProjectName).toBe("");
     expect(channelFormFromView(view()).filingEnabled).toBe(false);
   });
 
-  test("没改虚拟人像库时不带 filing；改了就整体带上（只含开关与项目名）", () => {
+  test("没改虚拟人像库时不带 filing；改了就整体带上（去首尾空白）", () => {
     const original = view({ filing, base_url: official });
     expect(buildChannelRequest(channelFormFromView(original), original)).toMatchObject({
       ok: true,
       changed: false,
     });
     const result = buildChannelRequest(
-      { ...channelFormFromView(original), filingProjectName: " p " },
+      { ...channelFormFromView(original), filingGroupId: " group-2 ", filingProjectName: " p " },
       original,
     );
     expect(result.ok && result.update.filing).toEqual({
       enabled: true,
+      group_id: "group-2",
       project_name: "p",
     });
   });
 
-  test("启用时不再要求素材组 ID：由接口自动生成", () => {
+  test("启用时允许先保存待初始化；关闭时不校验", () => {
     const original = view({
       base_url: official,
       filing: { ...filing, enabled: false, group_id: "" },
@@ -331,7 +356,7 @@ describe("虚拟人像库配置", () => {
   test("非官方地址的渠道不能启用；关闭不受限", () => {
     const original = view({ filing: { ...filing, enabled: false, group_id: "" } }); // api.openai.com
     const on = buildChannelRequest(
-      { ...channelFormFromView(original), filingEnabled: true },
+      { ...channelFormFromView(original), filingEnabled: true, filingGroupId: "g" },
       original,
     );
     expect(on.ok).toBe(false);
@@ -345,6 +370,7 @@ describe("虚拟人像库配置", () => {
         ...channelFormFromView(original),
         baseUrl: official,
         filingEnabled: true,
+        filingGroupId: "g",
       },
       original,
     );
@@ -352,7 +378,7 @@ describe("虚拟人像库配置", () => {
   });
 
   test("新建渠道不带 filing（虚拟人像库在编辑时配置）", () => {
-    const result = buildChannelRequest(newForm({ filingEnabled: true }));
+    const result = buildChannelRequest(newForm({ filingEnabled: true, filingGroupId: "g" }));
     expect(result.ok && "filing" in result.create).toBe(false);
   });
 });

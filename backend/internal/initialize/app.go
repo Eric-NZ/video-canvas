@@ -56,6 +56,7 @@ type App struct {
 	hub                 *ws.Hub // WebSocket 连接管理，退出时需要显式关闭（Shutdown 不会等已劫持的连接）
 	canvasBus           *ws.CanvasCollaborationBus
 	canvasCollaboration *repository.CanvasCollaborationRepository
+	virtualHumans       *service.VirtualHumanService
 	taskQueue           *queue.Runtime            // 生成任务队列（River）：本实例是否执行任务由 ai.worker.enabled 决定，但入队和后台操作总是可用
 	queueConn           *pgxpool.Pool             // 队列用来 LISTEN 新任务通知的专用连接池，退出时关闭
 	skills              *agentsvc.SkillService    // Agent 技能库；后台周期清理过期暂存和待删除的版本
@@ -314,10 +315,17 @@ func NewApp(cfg *config.Config) (*App, error) {
 	}
 	// 插件与渠道管理同助手共用服务；审批写入复用原有预检、校验与版本分配。
 	aiPluginSvc := service.NewAIPluginService(aiPluginRepo, aiCfgSvc, aiChannelRepo, plugin.NewPrechecker(runnerClient), aiCfgSvc)
-	// 方舟虚拟人像库：渠道服务在备案时自动建素材组，真人库与生成时的状态查询共用同一个客户端
+	aiChannelSvc := service.NewAIChannelService(aiChannelRepo, aiCfgSvc, aiCfgSvc, executor, aiChannelRepo, aiCfgSvc)
+	// 方舟虚拟人像库：真人库和生成时的审核状态查询共用一个客户端；解析器比渠道服务先建，这里补上备案目标
 	arkAssets := arkasset.New(arkasset.Options{})
-	aiChannelSvc := service.NewAIChannelService(aiChannelRepo, aiCfgSvc, aiCfgSvc, executor, aiChannelRepo, aiCfgSvc, arkAssets)
+	aiChannelSvc.UseFilingGroups(arkAssets, arkAssets)
 	filedAssets.UseFiling(aiChannelSvc, arkAssets)
+	virtualHumans := service.NewVirtualHumanService(service.VirtualHumanDeps{
+		Repo: virtualHumanRepo, Canvases: canvasProjectRepo, Assets: assetSvc, AssetRows: assetRepo, Views: assetSvc,
+		Filing: aiChannelSvc, Client: arkAssets,
+		Batches:  virtualHumanRepo,
+		Workflow: &service.FilingWorkflow{Store: virtualHumanRepo, Client: arkAssets, LoadTargetKeys: aiChannelSvc.LoadFilingKeys},
+	})
 	adminAuditRepo := repository.NewAdminAssistantRepository(db)
 	adminUsers := service.NewAdminUserService(userRepo, auditRepo, settingsSvc, service.WithAdminControls(service.AdminControls{
 		Credits: taskRepo, // 积分调整与任务冻结 / 结算共用 LockCredit 行锁
@@ -459,16 +467,13 @@ func NewApp(cfg *config.Config) (*App, error) {
 			Folders: repository.NewAssetFolderRepository(db), Items: repository.NewAssetLibraryRepository(db),
 			Assets: assetRepo, Canvases: canvasProjectRepo, Views: assetSvc,
 		})),
-		VirtualHuman: handler.NewVirtualHumanHandler(service.NewVirtualHumanService(service.VirtualHumanDeps{
-			Repo: virtualHumanRepo, Canvases: canvasProjectRepo, Assets: assetSvc, AssetRows: assetRepo, Views: assetSvc,
-			Filing: aiChannelSvc, Client: arkAssets,
-		})),
+		VirtualHuman: handler.NewVirtualHumanHandler(virtualHumans),
 		Files:        handler.NewFilesHandler(assetSvc),
 		AIModel:      handler.NewAIModelHandler(aiCfgSvc),
 		AdminAI:      handler.NewAdminAIHandler(aiCfgSvc),
 		AdminCatalog: handler.NewAdminCatalogHandler(service.NewAICatalogService(aiChannelSvc, aiPluginSvc, aiCfgSvc)),
 		AdminPlugin:  handler.NewAdminPluginHandler(aiPluginSvc),
-		AdminChannel: handler.NewAdminChannelHandler(aiChannelSvc, aiCfgSvc),
+		AdminChannel: handler.NewAdminChannelHandler(aiChannelSvc, aiCfgSvc, arkAssets),
 		AdminStats:   handler.NewAdminStatsHandler(service.NewAIStatsService(repository.NewAIStatsRepository(db), aiCfgSvc)),
 		AdminQueue:   handler.NewAdminQueueHandler(adminQueue),
 		// River UI 能重试和删除 job，只许仍然启用的 super_admin 打开：停用的账号即使 cookie 还没过期也立即失效
@@ -504,6 +509,7 @@ func NewApp(cfg *config.Config) (*App, error) {
 		hub:                 hub,
 		canvasBus:           canvasBus,
 		canvasCollaboration: collaborationRepo,
+		virtualHumans:       virtualHumans,
 		agent:               agentRT,
 		skills:              skillSvc,
 		taskQueue:           taskQueue,
@@ -622,6 +628,7 @@ func (p cmdProcess) Kill() error {
 // Run 启动 HTTP 服务，ctx 取消（收到退出信号）后优雅关闭并释放资源。
 func (a *App) Run(ctx context.Context) error {
 	defer a.close()
+	defer a.startFiling()()
 	stopCanvasBus := runCanvasBus(a.canvasBus, a.canvasCollaboration)
 	defer stopCanvasBus()
 	// 与现有清理和同步任务共用可取消 ticker 的生命周期，不依赖生成 worker 是否启用。
