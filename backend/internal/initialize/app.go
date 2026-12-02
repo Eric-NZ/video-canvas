@@ -431,6 +431,7 @@ func NewApp(cfg *config.Config) (*App, error) {
 		User:                handler.NewUserHandler(userSvc),
 		Me:                  handler.NewMeHandler(meSvc),
 		CanvasProject:       handler.NewCanvasProjectHandler(canvasProjectSvc),
+		ProjectCreditUsage:  handler.NewProjectCreditUsageHandler(service.NewProjectCreditUsageService(repository.NewProjectCreditUsageRepository(db, cfg.Canvas.CollaborationEnabled))),
 		Drama:               handler.NewDramaHandler(dramaSvc),
 		CanvasShare:         handler.NewCanvasShareHandler(service.NewCanvasShareService(canvasShares, assetSvc, canvasGuard).WithRoomBus(canvasBus)),
 		CanvasCollaboration: handler.NewCanvasCollaborationHandler(collaborationSvc),

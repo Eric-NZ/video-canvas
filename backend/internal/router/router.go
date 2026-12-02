@@ -12,10 +12,13 @@ import (
 
 // Handlers 汇总所有 handler，新增模块时在这里加字段并注册路由。
 type Handlers struct {
-	Health         *handler.HealthHandler
-	User           *handler.UserHandler
-	Me             *handler.MeHandler // 个人中心：资料、头像、改密码、统计、热力图、积分流水
-	CanvasProject  *handler.CanvasProjectHandler
+	Health        *handler.HealthHandler
+	User          *handler.UserHandler
+	Me            *handler.MeHandler // 个人中心：资料、头像、改密码、统计、热力图、积分流水
+	CanvasProject *handler.CanvasProjectHandler
+
+	ProjectCreditUsage *handler.ProjectCreditUsageHandler
+
 	CanvasTransfer *handler.CanvasTransferHandler // 画布导出为文档、从文档导入为新画布
 	CanvasOps      *handler.CanvasOpsHandler      // 节点级编辑：只提交差异，服务端用 canvasgraph 应用
 	CanvasCut      *handler.CanvasCutHandler
@@ -149,7 +152,9 @@ func New(mode, jwtSecret string, h Handlers) *gin.Engine {
 		me.DELETE("/avatar", h.Me.DeleteAvatar)
 		me.PUT("/password", h.Me.ChangePassword)
 		me.GET("/stats", h.Me.Stats)
-		me.GET("/activity", h.Me.Activity)     // ?tz=Asia/Shanghai&year=2026
+		me.GET("/activity", h.Me.Activity) // ?tz=Asia/Shanghai&year=2026
+		me.GET("/period-summary", h.Me.PeriodSummary)
+		me.GET("/period-usage", h.Me.PeriodUsage)
 		me.GET("/credits/ledger", h.Me.Ledger) // ?type=all|task|admin&page=1&page_size=20
 
 		// 画布操作
@@ -196,6 +201,9 @@ func New(mode, jwtSecret string, h Handlers) *gin.Engine {
 		canvas.POST("", h.CanvasProject.Create)
 		canvas.GET("", h.CanvasProject.List)
 		canvas.GET("/:id", h.CanvasProject.Get)
+		if h.ProjectCreditUsage != nil {
+			canvas.GET("/:id/credit-usage", h.ProjectCreditUsage.Canvas)
+		}
 		canvas.POST("/:id/drama-layout", h.CanvasProject.DramaLayout)
 		canvas.PUT("/:id", h.CanvasProject.Update)
 		canvas.DELETE("/:id", h.CanvasProject.Delete)
@@ -352,6 +360,9 @@ func New(mode, jwtSecret string, h Handlers) *gin.Engine {
 		dramas.GET("", h.Drama.List)
 		dramas.POST("", h.Drama.Create)
 		dramas.GET("/:id", h.Drama.Get)
+		if h.ProjectCreditUsage != nil {
+			dramas.GET("/:id/credit-usage", h.ProjectCreditUsage.Drama)
+		}
 		dramas.GET("/:id/units", h.Drama.Units)
 		dramas.GET("/:id/units/:no", h.Drama.Unit)
 		dramas.POST("/:id/planning/pause", h.Drama.PlanningPause)
