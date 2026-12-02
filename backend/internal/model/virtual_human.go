@@ -29,7 +29,7 @@ type VirtualHumanImage struct {
 	AssetID uint64 `gorm:"not null;uniqueIndex:uk_virtual_human_images_user_asset,priority:2" json:"asset_id"` // 素材 ID（assets.id）
 	Sort    int    `gorm:"not null;default:0" json:"sort"`                                                     // 顺序，越小越靠前；第一张是封面
 
-	// 以下四列是单渠道备案时代的遗留列，0094 起备案记录在 virtual_human_image_filings，代码不再读写；
+	// 以下四列是单渠道备案时代的遗留列，0080 起备案记录在 virtual_human_image_filings，代码不再读写；
 	// 按“先加后删”的迁移规则保留一版，回滚到上一版代码时还能读到当时的备案结果。
 	LegacyChannelKey string `gorm:"column:channel_key;size:64;not null;default:''" json:"-"`
 	LegacyArkAssetID string `gorm:"column:ark_asset_id;size:128;not null;default:''" json:"-"`

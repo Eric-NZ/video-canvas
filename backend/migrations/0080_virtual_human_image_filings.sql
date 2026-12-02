@@ -32,8 +32,8 @@ SELECT user_id, id, asset_id, channel_key, '', ark_asset_id, status, error, crea
 FROM virtual_human_images
 WHERE channel_key <> '';
 
--- 旧列保留一版：回滚到上一版代码时还能读到当时的备案结果，代码从 0094 起不再读写这四个列
-COMMENT ON COLUMN virtual_human_images.channel_key IS '已迁移到 virtual_human_image_filings（0094），代码不再读写';
-COMMENT ON COLUMN virtual_human_images.ark_asset_id IS '已迁移到 virtual_human_image_filings（0094），代码不再读写';
-COMMENT ON COLUMN virtual_human_images.status IS '已迁移到 virtual_human_image_filings（0094），代码不再读写';
-COMMENT ON COLUMN virtual_human_images.error IS '已迁移到 virtual_human_image_filings（0094），代码不再读写';
+-- 旧列保留一版：回滚到上一版代码时还能读到当时的备案结果，代码从 0080 起不再读写这四个列
+COMMENT ON COLUMN virtual_human_images.channel_key IS '已迁移到 virtual_human_image_filings（0080），代码不再读写';
+COMMENT ON COLUMN virtual_human_images.ark_asset_id IS '已迁移到 virtual_human_image_filings（0080），代码不再读写';
+COMMENT ON COLUMN virtual_human_images.status IS '已迁移到 virtual_human_image_filings（0080），代码不再读写';
+COMMENT ON COLUMN virtual_human_images.error IS '已迁移到 virtual_human_image_filings（0080），代码不再读写';
