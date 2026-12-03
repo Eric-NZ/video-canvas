@@ -548,7 +548,10 @@ func settleLedger(ctx context.Context, tx repository.GenerationTaskTx, t *model.
 	frozen, charge := t.Credits, chargeOf(t, target)
 	entries := []model.CreditLedger{}
 	if charge > 0 || target == model.TaskSucceeded {
-		entries = append(entries, model.CreditLedger{UserID: t.UserID, TaskID: model.TaskIDPtr(t.ID), Type: model.LedgerSettle, Amount: charge})
+		entries = append(entries, model.CreditLedger{
+			UserID: t.UserID, TaskID: model.TaskIDPtr(t.ID), Type: model.LedgerSettle, Amount: charge,
+			CanvasID: t.CanvasProjectID, UsageKind: t.Kind, UsageModelKey: t.ModelKey,
+		})
 	}
 	if refund := frozen - charge; refund > 0 || (target != model.TaskSucceeded && charge == 0) {
 		entries = append(entries, model.CreditLedger{UserID: t.UserID, TaskID: model.TaskIDPtr(t.ID), Type: model.LedgerRefund, Amount: refund})
