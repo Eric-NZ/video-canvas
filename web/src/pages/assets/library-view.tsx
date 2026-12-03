@@ -13,6 +13,7 @@ import type { FolderDto, LibraryItemDto } from "@/api/asset-library/type";
 import { LibraryAssetCard } from "@/components/assets/asset-card";
 import { AssetGridSkeleton, AssetMasonry, LoadMoreFooter } from "@/components/assets/asset-grid";
 import { AssetPreview, type AssetPreviewEntry } from "@/components/assets/asset-preview";
+import { AssetDeleteDialog } from "@/components/canvas-editor/character-voice-delete-dialog";
 import { AssetSearch } from "@/components/assets/asset-search";
 import { AssetsToolbar } from "@/components/assets/assets-toolbar";
 import { FolderCard } from "@/components/assets/folder-card";
@@ -85,6 +86,7 @@ export function LibraryView({
   const [moving, setMoving] = useState<LibraryItemDto | null>(null);
   /** 等待确认删除的素材；null 表示确认框关着 */
   const [removing, setRemoving] = useState<LibraryItemDto | null>(null);
+  const [deletingAsset, setDeletingAsset] = useState<LibraryItemDto | null>(null);
   const [previewId, setPreviewId] = useState<string | null>(null);
   const [enrolling, setEnrolling] = useState<AssetDto | null>(null);
   const [batchPicking, setBatchPicking] = useState(false);
@@ -339,6 +341,11 @@ export function LibraryView({
                   onRename={() => setRenamingItem(item)}
                   onMove={() => setMoving(item)}
                   onRemove={() => setRemoving(item)}
+                  onDeleteAsset={
+                    asset.kind === "audio" && asset.source === "upload"
+                      ? () => setDeletingAsset(item)
+                      : undefined
+                  }
                   humanName={human?.name ?? null}
                   filingLabel={image && filingLabel(image.status, image.phase)}
                   select={
@@ -452,6 +459,16 @@ export function LibraryView({
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+
+      <AssetDeleteDialog
+        open={deletingAsset !== null}
+        assetId={deletingAsset?.asset.id ?? ""}
+        voiceName={deletingAsset?.name || deletingAsset?.asset.fileName || "音色"}
+        onClose={() => setDeletingAsset(null)}
+        onDeleted={(assetId) => {
+          list.update((items) => items.filter((item) => item.asset.id !== assetId));
+        }}
+      />
 
       <FolderPickerDialog
         open={moving !== null}

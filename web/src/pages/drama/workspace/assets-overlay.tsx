@@ -53,6 +53,8 @@ import { planFileDrop } from "@/utils/canvas/fill-upload";
 import { lowestUnit } from "@/utils/pricing/quote";
 import { enrollTarget, humanOfAsset } from "@/utils/virtual-human/virtual-human";
 import type { AssetDto } from "@/api/asset/type";
+import { AssetDeleteDialog } from "@/components/canvas-editor/character-voice-delete-dialog";
+import { currentAudioId, useCanvasAudioAvailability } from "@/hooks/use-audio-availability";
 
 import { AddAssetCard, AssetCard, TYPE_ICON } from "./asset-card";
 import { useAssetsUi } from "./assets-ui";
@@ -194,6 +196,10 @@ function AssetList({ items }: { items: AssetItem[] }) {
   const [enrolling, setEnrolling] = useState<AssetDto | null>(null);
   const [batchAssets, setBatchAssets] = useState<AssetDto[] | null>(null);
   const [batchResult, setBatchResult] = useState<FilingBatch | null>(null);
+  const [deletingAudio, setDeletingAudio] = useState<{ assetId: string; name: string } | null>(
+    null,
+  );
+  const unavailableAudioIds = useCanvasAudioAvailability();
   const filingSelections = [
     ...new Map(
       items.flatMap((item) => {
@@ -414,6 +420,15 @@ function AssetList({ items }: { items: AssetItem[] }) {
                 onEditCharacter={() => useCharacterDetail.getState().open(item.id)}
                 onUpload={() => editor.fill.pickFile(item.id)}
                 onPickLibrary={() => editor.fill.pickAsset(item.id)}
+                onReplaceUpload={() => editor.fill.pickReplaceFile(item.id)}
+                onReplaceLibrary={() => editor.fill.pickReplace(item.id)}
+                onDeleteAudio={(assetId) => setDeletingAudio({ assetId, name: item.name })}
+                audioUnavailable={unavailableAudioIds.has(currentAudioId(item.data) ?? "")}
+                voiceUnavailable={
+                  item.type === "character" &&
+                  item.data.character?.voice?.mode === "audio" &&
+                  unavailableAudioIds.has(item.data.character.voice.assetId)
+                }
                 enroll={enrollOf(item)}
               />
             ))}
@@ -440,6 +455,12 @@ function AssetList({ items }: { items: AssetItem[] }) {
                 onCreate={createNew}
               />
             )}
+            <AssetDeleteDialog
+              open={deletingAudio !== null}
+              assetId={deletingAudio?.assetId ?? ""}
+              voiceName={deletingAudio?.name || "音频"}
+              onClose={() => setDeletingAudio(null)}
+            />
           </div>
           {shown.length === 0 && (
             <div className="text-muted-foreground py-8 text-center text-sm">{hint}</div>

@@ -144,6 +144,9 @@ func NewApp(cfg *config.Config) (*App, error) {
 	assetRepo := repository.NewAssetRepository(db)
 	assetSvc := service.NewAssetService(assetRepo, storeRegistry, cfg.Storage) // 同时是 provider.AssetStore 和 provider.AssetSaver
 	assetSvc.SetCanvasReferences(collaborationRepo)
+	assetSvc.SetAssetReferences(canvasProjectRepo)
+	dramaAssetRepo := repository.NewDramaRepository(db)
+	assetSvc.SetDramaAssetReferences(dramaAssetRepo, canvasProjectRepo)
 	assetSvc.SetUploadIntents(repository.NewUploadIntentRepository(db)) // 开启浏览器直传
 	// 图片处理服务：给素材所在存储配置的云厂商缩略图 / 视频封面；素材服务通过它解析 /files?v=thumb|poster
 	processorSvc := service.NewImageProcessorService(repository.NewImageProcessorRepository(db), storageRepo, storeRegistry, service.NewHTTPProcessorFetcher())
@@ -199,7 +202,7 @@ func NewApp(cfg *config.Config) (*App, error) {
 
 	// 短剧流水线的文本步骤用后台的 Agent 模型（经 LLM 网关直接请求渠道）与账户计价；拆解写画布与角色卡由同一事务提交。
 	skillSvc := agentsvc.NewSkillService(repository.NewAgentSkillRepository(db), storeRegistry, auditRepo, agentsvc.SkillOptions{})
-	dramaRepo := repository.NewDramaRepository(db)
+	dramaRepo := dramaAssetRepo
 	dramaPresetRepo := repository.NewDramaPresetRepository(db)
 	// 开拍设置的题材 / 画风改由后台维护（drama_presets 表）；目录在 internal/drama 里做 60 秒缓存，
 	// 后台保存后立刻失效。注入失败（表为空、查询报错）时目录自动回落编译期内置 styles.json。

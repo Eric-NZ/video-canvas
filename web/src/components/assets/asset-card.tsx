@@ -285,6 +285,7 @@ export function LibraryAssetCard({
   onMove,
   onRename,
   onRemove,
+  onDeleteAsset,
   onEnroll,
   humanName,
   filingLabel,
@@ -297,6 +298,8 @@ export function LibraryAssetCard({
   onMove?: () => void;
   onRename?: () => void;
   onRemove?: () => void;
+  /** 永久删除用户上传音频，调用方负责确认影响范围。 */
+  onDeleteAsset?: () => void;
   /** 加入真人库（只有图片、且还不在真人库里时才传） */
   onEnroll?: () => void;
   /** 图片已在真人库里时所属真人的名字，显示成角标 */
@@ -367,6 +370,12 @@ export function LibraryAssetCard({
             <Trash2 />
             删除
           </DropdownMenuItem>
+          {onDeleteAsset && (
+            <DropdownMenuItem variant="destructive" onClick={onDeleteAsset}>
+              <Trash2 />
+              永久删除音色
+            </DropdownMenuItem>
+          )}
         </CardMenu>
       )}
     </motion.div>
