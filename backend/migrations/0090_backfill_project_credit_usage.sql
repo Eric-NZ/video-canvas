@@ -1,16 +1,3 @@
-ALTER TABLE credit_ledger
-    ADD COLUMN usage_drama_id bigint,
-    ADD COLUMN usage_kind varchar(16) NOT NULL DEFAULT '',
-    ADD COLUMN usage_model_key varchar(128) NOT NULL DEFAULT '';
-
-ALTER TABLE agent_model_calls ADD COLUMN canvas_id bigint NOT NULL DEFAULT 0;
-
-UPDATE agent_model_calls AS call
-SET canvas_id = run.canvas_id
-FROM agent_runs AS run
-WHERE call.status = 'pending' AND run.id = call.run_id AND run.user_id = call.user_id
-  AND run.canvas_id > 0 AND run.created_at <= call.created_at;
-
 UPDATE credit_ledger AS ledger
 SET canvas_id = task.canvas_project_id, usage_kind = task.kind, usage_model_key = task.model_id
 FROM generation_tasks AS task
@@ -40,8 +27,3 @@ WHERE ledger.type = 'settle' AND ledger.agent_call_id = call.id AND ledger.user_
 UPDATE credit_ledger SET usage_kind = 'text'
 WHERE type = 'settle' AND canvas_id IS NOT NULL AND usage_kind = ''
   AND task_id IS NULL AND agent_call_id IS NULL AND note = '分镜表拆分镜';
-
-CREATE INDEX idx_ledger_usage_canvas ON credit_ledger (canvas_id)
-    WHERE type = 'settle' AND amount > 0 AND canvas_id IS NOT NULL;
-CREATE INDEX idx_ledger_usage_drama ON credit_ledger (usage_drama_id)
-    WHERE type = 'settle' AND amount > 0 AND usage_drama_id IS NOT NULL;

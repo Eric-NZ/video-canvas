@@ -71,7 +71,7 @@ SELECT COALESCE(target.created_at < migration.applied_at, TRUE) AS partial_histo
        COALESCE(config.body_json ->> 'vendor', '') AS model_vendor,
        COALESCE(grouped.credits, 0) AS credits
 FROM target
-LEFT JOIN schema_migrations AS migration ON migration.filename = '0087_project_credit_usage.sql'
+LEFT JOIN schema_migrations AS migration ON migration.filename = '0090_backfill_project_credit_usage.sql'
 LEFT JOIN grouped ON TRUE
 LEFT JOIN ai_models AS catalog ON catalog.key = grouped.model_key
 LEFT JOIN ai_config_revisions AS config ON config.id = catalog.published_revision_id
