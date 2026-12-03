@@ -8,6 +8,7 @@ import { useNodeExtensions } from "@/components/canvas-editor/extensions";
 import type { PromptMentionSource, RefSource } from "@/components/canvas/prompt-mention";
 import type { ManualRef, RefItem, UploadKind } from "@/components/canvas/ref-strip";
 import type { AssetChoice } from "@/components/canvas/video-param-panel";
+import { currentAudioId, useCanvasAudioAvailability } from "@/hooks/use-audio-availability";
 import { useCanvasHistoryContext } from "@/hooks/use-canvas-history";
 import { useNow } from "@/hooks/use-now";
 import { useRemoteModels } from "@/hooks/use-models";
@@ -88,6 +89,7 @@ export function useTaskNode(
   const { updateNodeData, setEdges, getNodes, getEdges } = useReactFlow<CanvasNode, CanvasEdge>();
   const history = useCanvasHistoryContext();
   const readOnly = useCanvasReadOnly();
+  const unavailableAudio = useCanvasAudioAvailability();
   const remote = useRemoteModels(REMOTE_KIND_OF_NODE[nodeKind]);
   const availableCredits = useCreditsStore((state) => state.credits?.available ?? null);
   const [submitError, setSubmitError] = useState<string | null>(null);
@@ -149,6 +151,8 @@ export function useTaskNode(
       const source = byId.get(connection.source);
       if (!source) return [];
       const generating = source.status === "running";
+      const audioId = currentAudioId(source);
+      if (audioId && unavailableAudio.has(audioId)) return [];
       return [
         {
           edgeId: connection.edgeId,
@@ -156,7 +160,7 @@ export function useTaskNode(
           sourceKind: source.kind,
           sourceLabel: source.fileName ? `${source.label}（${source.fileName}）` : source.label,
           targetHandle: connection.targetHandle ?? null,
-          assetId: generating ? undefined : source.assetId,
+          assetId: generating ? undefined : (audioId ?? source.assetId),
           text: referencedText(source),
           /** 保留角色与声音关系供提交校验，声音任务结束后按最新状态重算。 */
           ...(source.kind === "character"
@@ -165,13 +169,14 @@ export function useTaskNode(
                   connection.source,
                   source,
                   voiceStatuses.get(connection.source),
+                  unavailableAudio,
                 ),
               }
             : {}),
         },
       ];
     });
-  }, [connections, upstream, voiceTaskStates]);
+  }, [connections, unavailableAudio, upstream, voiceTaskStates]);
   // 图片模型不让用户选生成方式：连着图片或手动加了参考图就是图生图，否则文生图
   const hasImageRef = useMemo(
     () => hasImageRefs(params, { images: imageLinksOf(links) }),
@@ -384,6 +389,9 @@ export function useTaskNode(
   // ---- 能不能生成，不能的话为什么 ----
   const promptBinding = bindings.prompt;
   const firstError = Object.values(built.errors)[0];
+  const invalidManualAudio = manualRefs(params, "audios").some((id) =>
+    unavailableAudio.has(String(id)),
+  );
   const blockedReason: string | null =
     generation.generationBlocked ??
     (generating
@@ -398,7 +406,9 @@ export function useTaskNode(
               ? "该模型已下线，请换一个模型"
               : !model
                 ? "暂无可用模型"
-                : (firstError ?? null));
+                : invalidManualAudio
+                  ? "参考音频已失效，请移除或重新选择"
+                  : (firstError ?? null));
 
   /**
    * 提交失败就地提示在提示词面板里，全局错误 toast 由请求层统一弹出。

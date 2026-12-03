@@ -10,6 +10,7 @@ type Error struct {
 	Code   int
 	Msg    string
 	status int
+	Data   any
 }
 
 func New(code int, msg string, status int) *Error {
@@ -24,7 +25,12 @@ func (e *Error) HTTPStatus() int { return e.status }
 
 // WithMsg 返回一个替换了提示文案的副本，不修改预定义的错误。
 func (e *Error) WithMsg(msg string) *Error {
-	return &Error{Code: e.Code, Msg: msg, status: e.status}
+	return &Error{Code: e.Code, Msg: msg, status: e.status, Data: e.Data}
+}
+
+// WithData 返回一个带结构化业务数据的错误副本，供 response.Fail 原样放进 data。
+func (e *Error) WithData(data any) *Error {
+	return &Error{Code: e.Code, Msg: e.Msg, status: e.status, Data: data}
 }
 
 // 通用错误 1xxxx
@@ -87,6 +93,8 @@ var (
 	ErrSecretNotSet        = New(40013, "凭证尚未设置", http.StatusConflict)
 	ErrWSTicketInvalid     = New(40014, "连接凭证无效或已过期", http.StatusUnauthorized)
 	ErrGenerationBudget    = New(40015, "生成报价超过本次积分上限", http.StatusPaymentRequired)
+	ErrAssetDeleteConflict = New(40016, "素材仍被画布引用，请确认后重试", http.StatusConflict)
+	ErrAssetDeleteFailed   = New(40017, "素材删除失败，请稍后重试", http.StatusBadGateway)
 )
 
 // 协议插件 / 渠道 / 模型删除 5xxxx

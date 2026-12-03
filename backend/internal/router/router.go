@@ -266,6 +266,9 @@ func New(mode, jwtSecret string, h Handlers) *gin.Engine {
 		auth.GET("/assets/generated", h.AssetLibrary.ListGenerated)              // 生成历史；静态段优先于 /assets/:id
 		auth.DELETE("/assets/generated/:id", h.AssetLibrary.HideGenerated)       // 从生成历史删除：只隐藏，不删素材
 		auth.GET("/assets/official", h.Asset.ListOfficial)                       // 官方参考音色列表；静态段优先于 /assets/:id
+		auth.POST("/assets/audio-availability", h.Asset.AudioAvailability)       // 批量检查用户是否仍可读音色；每次最多 200 个 ID
+		auth.GET("/assets/:id/references", h.Asset.References)
+		auth.DELETE("/assets/:id", h.Asset.Delete)
 		auth.GET("/assets/:id", h.Asset.Get)
 		auth.GET("/assets/:id/download", h.Asset.Download)
 
