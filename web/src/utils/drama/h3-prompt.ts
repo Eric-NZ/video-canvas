@@ -45,12 +45,16 @@ export type AdaptHints = {
 };
 
 /**
- * 按此刻的提交计划（对原稿算的）给出转写提示：会走全能参考就写全参考六段，否则写文生三字段。
+ * 按此刻的提交计划（对原稿算的）给出转写提示：会走全能参考、并且这次实际带得上素材（参考图含故事板，或参考音频）
+ * 就写全参考六段，否则写文生三字段——一个素材都没有时六段稿里的主体没有素材可指。
  * 引用的「有图」看这次是否带了参考图，「有声音」看是否带了参考音频（音频资产，或角色音色）。
  */
-export function adaptHints(plan: Pick<SegmentPlan, "op" | "refs">): AdaptHints {
+export function adaptHints(
+  plan: Pick<SegmentPlan, "op" | "refs" | "imageCount" | "audioCount">,
+): AdaptHints {
+  const hasMaterial = plan.imageCount > 0 || plan.audioCount > 0;
   return {
-    mode: plan.op === "omni" ? "reference" : "text",
+    mode: plan.op === "omni" && hasMaterial ? "reference" : "text",
     refs: plan.refs.map((view) => ({
       node_id: view.id,
       ...(view.type ? { type: view.type } : {}),
@@ -170,14 +174,15 @@ const numbers = (value: unknown): number[] =>
  * @param links 提示词里引用的资产连线（不含故事板）
  * @param input 已组装好的 input（取 images / audios 的顺序）
  * @param board 带入的故事板；没带为 null
- * @returns prompt 最终提示词；boardLine 故事板加进去的两行（定义 + 保留说明，空格连接，片场预览用），没带为空串
+ * @returns prompt 最终提示词；boardLine 故事板加进去的两行（定义 + 保留说明，空格连接，片场预览用），没带为空串；
+ *   lookless 在 <Subject N> 定义里作外观参考、这次却一张形象图都没带上的角色名（调用方据此阻止提交）
  */
 export function composeH3Reference(args: {
   prompt: string;
   links: readonly IncomingLink[];
   input: Record<string, unknown>;
   board: { assetId: string; shotCount: number; ratio: string } | null;
-}): { prompt: string; boardLine: string } {
+}): { prompt: string; boardLine: string; lookless: string[] } {
   const images = numbers(args.input.images);
   const audios = numbers(args.input.audios);
   const labelOf = (list: number[], word: string, id: string | null | undefined) => {
@@ -194,22 +199,34 @@ export function composeH3Reference(args: {
     if (!role) return [];
     return [...new Set([role.avatarAssetId, ...role.extraAssetIds].map(picture).filter(Boolean))];
   };
+  const sections = splitSections(args.prompt);
+  const find = (name: string) => sections.find((item) => item.name === name);
+  const definitions = find("subject_definitions");
+  const retention = find("retention_analysis");
+
+  // 转写时有形象图、这次一张都没带上的角色：它在 <Subject N> 定义行里是外观参考，不能换成音色编号，
+  // 只能退回名字并阻止提交（恢复角色图或重新转写）。只靠音色出场的角色（旁白）不写成 <Subject N>，不受影响。
+  const lookless = new Map<string, string>();
+  for (const line of definitions?.lines ?? []) {
+    if (!/^\s*<Subject \d+>/.test(line)) continue;
+    for (const match of line.matchAll(/@\[([^\]]+)\]\(([^)]+)\)/g)) {
+      const link = byId.get(match[2]);
+      if (link?.character && rolePictures(link).length === 0)
+        lookless.set(match[2], link.character.name || match[1]);
+    }
+  }
   const resolve = (id: string, label: string) => {
     const link = byId.get(id);
     if (!link) return label;
     if (link.character) {
       const pictures = rolePictures(link);
       if (pictures.length > 0) return joinAnd(pictures);
+      if (lookless.has(id)) return label;
       return sound(link.character.voiceAssetId) || label;
     }
     if (link.sourceKind === "audio") return sound(link.assetId) || label;
     return picture(link.assetId) || label;
   };
-
-  const sections = splitSections(args.prompt);
-  const find = (name: string) => sections.find((item) => item.name === name);
-  const definitions = find("subject_definitions");
-  const retention = find("retention_analysis");
 
   // 角色音色：形象和声音都带上了，转写稿只写了主体那一行，这里补音色那一行
   const voiceDefs: string[] = [];
@@ -254,5 +271,6 @@ export function composeH3Reference(args: {
   return {
     prompt,
     boardLine: boardLines ? `${boardLines.definition} ${boardLines.retention}` : "",
+    lookless: [...new Set(lookless.values())],
   };
 }

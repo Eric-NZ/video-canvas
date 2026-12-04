@@ -674,6 +674,44 @@ describe("planSegmentInput：H3 全参考写法按官方格式组装", () => {
     expect(plan.errors.prompt).toContain("重新转写");
   });
 
+  test("转写后移除了角色的全部形象图、只留音色：外观定义不填成音频编号，阻止提交并提示恢复角色图或重新转写", () => {
+    const plan = planSegmentInput({
+      ...base,
+      caps: h3Caps(),
+      prompt: h3Reference,
+      assets: [
+        character("n1", { src: null, assetId: undefined, character: roleData({ extras: [] }) }),
+        scene("n2"),
+      ],
+    });
+    expect(plan.input.prompt as string).not.toMatch(/<Subject 1> is the young man in <Audio/);
+    expect(plan.errors.prompt).toContain("林川");
+    expect(plan.errors.prompt).toContain("重新转写");
+  });
+
+  test("只支持全能参考的模型、这次一个参考素材都带不上：阻止提交，提示先准备参考素材", () => {
+    const empty = [
+      character("n1", {
+        src: null,
+        assetId: undefined,
+        character: roleData({ extras: [], voice: undefined }),
+      }),
+      scene("n2", { src: null, assetId: undefined }),
+    ];
+    for (const prompt of [h3Reference, h3Text]) {
+      const plan = planSegmentInput({
+        ...base,
+        caps: h3Caps({ ops: ["omni"] }),
+        prompt,
+        assets: empty,
+      });
+      expect(plan.op).toBe("omni");
+      expect(plan.input.images).toBeUndefined();
+      expect(plan.input.audios).toBeUndefined();
+      expect(Object.values(plan.errors).join("|")).toContain("参考素材");
+    }
+  });
+
   test("旧的三字段稿遇到带参考素材的生成：照旧组装提交，不拦", () => {
     const legacy =
       "integrated_multimodal_description: [Shot 1] @[林川](n1) walks into @[村口](n2).";

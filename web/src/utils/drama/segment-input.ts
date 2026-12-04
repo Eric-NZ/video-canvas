@@ -324,16 +324,28 @@ export function planSegmentInput(args: {
     });
     built.input.prompt = composed.prompt;
     shownLine = composed.boardLine;
+    if (composed.lookless.length > 0) {
+      built.errors = {
+        prompt: `转写稿把「${composed.lookless.join("、")}」当外观参考，但这次没有带上它的形象图；请恢复角色图，或重新转写`,
+        ...built.errors,
+      };
+    }
     const maxLength = caps?.prompt?.max_length ?? 0;
     if (maxLength > 0 && [...composed.prompt].length > maxLength) {
       built.errors = { prompt: `提示词不能超过 ${maxLength} 个字`, ...built.errors };
     }
   }
+  // 通用规则（buildTaskInput）只在一个引用都没有时拦全能参考；片场里引用了资产但都还没有图或声音时，
+  // 实际也是零素材提交，同样要拦（只支持全能参考的模型会走到这里）
+  const sentImages = Array.isArray(built.input.images) ? built.input.images : [];
+  const sentAudios = Array.isArray(built.input.audios) ? built.input.audios : [];
+  if (op === "omni" && sentImages.length === 0 && sentAudios.length === 0)
+    built.errors.images ??=
+      "全能参考需要至少 1 个参考素材；这次引用的资产都还没有图或声音，请先生成资产图或准备参考音频";
   if (withBoard && built.errors.images) {
     built.errors.images = `${built.errors.images}（含故事板 1 张，可以在参考素材里关掉故事板）`;
   }
   // 模型不收参考音频时音频会被静默丢掉，旁白就变成没有音色的普通文字
-  const sentAudios = Array.isArray(built.input.audios) ? built.input.audios : [];
   const narrator = readyAudio.filter((link) => sentAudios.includes(toAssetNumber(audioIdOf(link))));
   if (caps && narrator.length < readyAudio.length)
     built.errors.audios ??=

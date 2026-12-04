@@ -24,7 +24,8 @@ describe("adaptHints：转写请求带上这次的生成方式和每个引用的
     voice: "none",
     ...patch,
   });
-  const plan = (op: SegmentPlan["op"], refs: RefView[]) => ({ op, refs }) as SegmentPlan;
+  const plan = (op: SegmentPlan["op"], refs: RefView[], imageCount = 1, audioCount = 0) =>
+    ({ op, refs, imageCount, audioCount }) as SegmentPlan;
 
   test("全能参考按全参考写法，引用标出有没有图、有没有声音", () => {
     const hints = adaptHints(
@@ -50,5 +51,13 @@ describe("adaptHints：转写请求带上这次的生成方式和每个引用的
 
   test("文生视频按文生写法", () => {
     expect(adaptHints(plan("t2v", [])).mode).toBe("text");
+  });
+
+  test("全能参考但这次一个素材都带不上：按文生写法，不写没有素材可指的六段稿", () => {
+    const none = [view({ state: "text", imageCount: 0 })];
+    expect(adaptHints(plan("omni", none, 0, 0)).mode).toBe("text");
+    // 只带上故事板或只带上声音，也算有素材
+    expect(adaptHints(plan("omni", none, 1, 0)).mode).toBe("reference");
+    expect(adaptHints(plan("omni", none, 0, 1)).mode).toBe("reference");
   });
 });
