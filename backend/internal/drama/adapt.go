@@ -4,11 +4,8 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
-	"fmt"
 	"regexp"
-	"slices"
 	"strconv"
-	"strings"
 
 	"video-canvas/internal/h3format"
 )
@@ -131,18 +128,8 @@ func PromptAssets(prompt string) []AdaptAsset {
 	return out
 }
 
-// h3Fields 是 H3 文生写法必须出现的三个字段名。
-var h3Fields = []string{"integrated_multimodal_description:", "overall_soundscape:", "non_diegetic_music:"}
-
-var (
-	// h3MediaLabel 是素材编号标签：提交时才知道编号，转写稿里不许写
-	h3MediaLabel = regexp.MustCompile(`<(Picture|Video|Audio) \d+>`)
-	// h3AnyLabel 是全参考写法的全部标签，文生写法里一个都不该有
-	h3AnyLabel = regexp.MustCompile(`<(Subject|Picture|Video|Audio) \d+>`)
-	h3Subject  = regexp.MustCompile(`<Subject (\d+)>`)
-	// h3SubjectDef 是 subject_definitions 里一行开头的主体定义
-	h3SubjectDef = regexp.MustCompile(`(?m)^\s*<Subject (\d+)>`)
-)
+// h3MediaLabel 是素材编号标签：提交时才知道编号，转写稿里不许写
+var h3MediaLabel = regexp.MustCompile(`<(Picture|Video|Audio) \d+>`)
 
 // ValidateAdapt 检查转写稿：非空；原稿的每个引用至少保留一次、不出现原稿没有的引用（参考图靠引用挂载，丢了或编了都会错）；
 // H3 按写法检查结构（见 validateH3Reference / validateH3Text）；时间轴不超过片段时长。返回的错误会作为 validation_error 交给模型重写一次。
@@ -181,24 +168,19 @@ func ValidateAdapt(format string, in AdaptInput, adapted string) error {
 	return nil
 }
 
-// validateH3Text 是文生写法：三个字段齐全，不出现全参考写法的标签。
+// validateH3Text 是文生写法：官方结构（三个字段齐全、不出现参考标签，见 h3format.CheckText）。
 func validateH3Text(out string) error {
-	for _, field := range h3Fields {
-		if !strings.Contains(out, field) {
-			return invalidOutput("缺少字段 " + strings.TrimSuffix(field, ":"))
-		}
-	}
-	if m := h3AnyLabel.FindString(out); m != "" {
-		return invalidOutput("文生写法不使用 " + m + " 这类参考标签，人物和场景直接写外貌，引用保留 @[名称](node_id)")
+	if err := h3format.CheckText(out); err != nil {
+		return invalidOutput(err.Error() + "；资产引用照写 @[名称](node_id)")
 	}
 	return nil
 }
 
-// validateH3Reference 是全参考写法：六段齐全有序；不写素材编号（提交时按实际素材填）；
-// 引用只出现在 subject_definitions（只有声音的引用还可以出现在 retention_analysis），且每个都在 subject_definitions 里出现；
-// <Subject N> 从 1 连续编号、都在 subject_definitions 行首定义过；summary 以 [reference generation 开头。
+// validateH3Reference 是全参考写法：先查官方结构（六段、<Subject N> 定义与编号、summary 任务类型，见 h3format.CheckReference），
+// 再查转写稿自己的约定：不写素材编号（提交时按实际素材填）；引用只出现在 subject_definitions
+// （只有声音的引用还可以出现在 retention_analysis），且每个都在 subject_definitions 里出现。
 func validateH3Reference(out string) error {
-	if err := h3format.Check(out); err != nil {
+	if err := h3format.CheckReference(out); err != nil {
 		return invalidOutput(err.Error())
 	}
 	if m := h3MediaLabel.FindString(out); m != "" {
@@ -221,29 +203,6 @@ func validateH3Reference(out string) error {
 		if !defined[a.NodeID] {
 			return invalidOutput("引用 @[" + a.Name + "](" + a.NodeID + ") 要在 subject_definitions 里定义")
 		}
-	}
-	defs := map[int]bool{}
-	for _, m := range h3SubjectDef.FindAllStringSubmatch(out[defStart:defEnd], -1) {
-		n, _ := strconv.Atoi(m[1])
-		defs[n] = true
-	}
-	for _, m := range h3Subject.FindAllStringSubmatch(out, -1) {
-		if n, _ := strconv.Atoi(m[1]); !defs[n] {
-			return invalidOutput(m[0] + " 没有在 subject_definitions 里以单独一行定义")
-		}
-	}
-	nums := make([]int, 0, len(defs))
-	for n := range defs {
-		nums = append(nums, n)
-	}
-	slices.Sort(nums)
-	for i, n := range nums {
-		if n != i+1 {
-			return invalidOutput(fmt.Sprintf("<Subject N> 要从 1 起连续编号，缺了 <Subject %d>", i+1))
-		}
-	}
-	if !strings.HasPrefix(h3format.Body(out, "summary"), "[reference generation") {
-		return invalidOutput("summary 要以任务类型开头，例如 [reference generation] 或 [reference generation + audio reference]")
 	}
 	return nil
 }
