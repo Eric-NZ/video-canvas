@@ -257,10 +257,10 @@ export function composeH3Reference(args: {
   /** 声音参考：角色换成它的音色、音频资产换成它自己；没带上时退回名字，不换成图片编号 */
   const asVoice = (id: string, label: string) => {
     const link = byId.get(id);
-    if (!link) return label;
-    if (!link.character && link.sourceKind !== "audio") return picture(link.assetId) || label;
-    const audio = sound(link.character ? link.character.voiceAssetId : link.assetId);
-    if (!audio) voiceless.set(id, link.character?.name || label);
+    const audio = sound(
+      link?.sourceKind === "audio" ? link.assetId : link?.character?.voiceAssetId,
+    );
+    if (!audio) voiceless.set(id, link?.character?.name || label);
     return audio || label;
   };
 
@@ -301,11 +301,12 @@ export function composeH3Reference(args: {
   if (retention) {
     retention.lines = [
       ...(boardLines ? [boardLines.retention] : []),
-      ...trimLines(retention.lines),
+      // 保留段里的外观用 <Subject N>，原始引用对应音色样本，即使同一角色也有形象图。
+      ...trimLines(retention.lines).map((line) => replaceRefs(line, asVoice)),
       ...voiceRets,
     ];
   }
-  // 定义段以外的引用（retention_analysis 的 reference 行，以及手改后写在别处的）按它在定义段里的用途换
+  // 手改后写在其他段落的引用，按它在定义段里的用途换
   const voiceOnly = h3VoiceOnlyRefs(args.prompt);
   const joined = joinSections(sections);
   const prompt = expandPrompt(

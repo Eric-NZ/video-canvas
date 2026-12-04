@@ -744,6 +744,15 @@ describe("planSegmentInput：H3 全参考写法按官方格式组装", () => {
 
   test.each([
     ["角色音色被移除", () => narrator(false)],
+    [
+      "只有音色的旁白角色移除了音色",
+      () => ({
+        ...narrator(false),
+        src: null,
+        assetId: undefined,
+        character: roleData({ name: "旁白", extras: [], voice: undefined }),
+      }),
+    ],
     ["旁白音频没有素材", () => audio("n4", { src: null, assetId: undefined })],
   ])(
     "转写稿把引用当音色参考、这次却没带上声音（%s）：不填成图片编号，阻止提交并提示恢复音色或重新转写",
@@ -768,10 +777,15 @@ describe("planSegmentInput：H3 全参考写法按官方格式组装", () => {
       "with short black hair.\n",
       "with short black hair.\n@[林川](n1) is the voice-timbre reference for <Subject 1> (S1).\n",
     );
-    const plan = planSegmentInput({ ...base, caps: h3Caps(), prompt: both, assets });
+    const withRetention = both.replace(
+      "his face and hair are retained.",
+      "his face and hair are retained.\n@[林川](n1): reference - only his voice timbre is followed.",
+    );
+    const plan = planSegmentInput({ ...base, caps: h3Caps(), prompt: withRetention, assets });
     expect(plan.errors).toEqual({});
     const prompt = plan.input.prompt as string;
     expect(prompt).toContain("in <Picture 2> and <Picture 3>, with short black hair.");
+    expect(prompt).toContain("<Audio 1>: reference - only his voice timbre is followed.");
     expect(
       prompt.match(/<Audio 1> is the voice-timbre reference for <Subject 1> \(S1\)\./g),
     ).toHaveLength(1);
