@@ -12,7 +12,7 @@ import {
 } from "@/utils/tasks/capabilities";
 
 import { boardLine, promptLang, type BoardRef } from "./board";
-import { composeH3Reference, h3Form } from "./h3-prompt";
+import { composeH3Reference, h3Form, h3VoiceOnlyRefs } from "./h3-prompt";
 import { hasInvalidVoice, type DramaAssetType, type RefAsset } from "./segment-assets";
 import { durationField, fitDuration, segmentParams } from "./video-models";
 
@@ -167,6 +167,25 @@ function linkRefs(prompt: string, assets: readonly RefAsset[]): Linked {
   return { links, cited };
 }
 
+/**
+ * H3 全参考稿里只当声音参考的角色：只带它的音色，形象图不带（转写稿没有定义它们，带了就是没人指认的参考图），
+ * 也不再等正在生成的主图。返回换好的连线，和有形象图被拿掉的角色名
+ */
+function voiceOnlyLinks(
+  links: IncomingLink[],
+  voiceOnly: ReadonlySet<string>,
+): { links: IncomingLink[]; unusedLooks: string[] } {
+  const unusedLooks: string[] = [];
+  const out = links.map((link) => {
+    const role = link.character;
+    if (!role || !voiceOnly.has(link.sourceId)) return link;
+    if (role.avatarAssetId || role.extraAssetIds.length > 0) unusedLooks.push(role.name);
+    const { avatarPending: _pending, ...rest } = role;
+    return { ...link, character: { ...rest, avatarAssetId: "", extraAssetIds: [] } };
+  });
+  return { links: out, unusedLooks };
+}
+
 const deadLabelsOf = (linked: Linked): string[] =>
   linked.cited
     .filter(({ asset }) => isDead(asset) || hasInvalidVoice(asset))
@@ -266,7 +285,15 @@ export function planSegmentInput(args: {
   boardOff?: boolean;
 }): SegmentPlan {
   const { caps, prompt } = args;
-  const linked = linkRefs(prompt, args.assets);
+  // H3 全参考六段稿（官方 Ref2VA 写法）：素材编号、故事板和音色定义在组装后按实际素材填进各段，不加说明行。
+  // 旧的三字段稿遇到全能参考时照旧组装（说明行 + 通用展开），不拦，免得已有片段都要重转
+  const h3 = caps?.prompt_format === "h3" ? h3Form(prompt) : null;
+  const h3Reference = h3 === "reference";
+  const cited = linkRefs(prompt, args.assets);
+  const voiced = h3Reference
+    ? voiceOnlyLinks(cited.links, h3VoiceOnlyRefs(prompt))
+    : { links: cited.links, unusedLooks: [] };
+  const linked: Linked = { ...cited, links: voiced.links };
   const board = planBoard(caps, args.board, !!args.boardOff);
   const withBoard = (board.state === "image" || board.state === "stale") && args.board;
   const links: IncomingLink[] = withBoard
@@ -290,10 +317,6 @@ export function planSegmentInput(args: {
     withBoard || (audioOnly && caps?.ops?.includes("omni"))
       ? "omni"
       : pickVideoOp(caps, { hasImages });
-  // H3 全参考六段稿（官方 Ref2VA 写法）：素材编号、故事板和音色定义在组装后按实际素材填进各段，不加说明行。
-  // 旧的三字段稿遇到全能参考时照旧组装（说明行 + 通用展开），不拦，免得已有片段都要重转
-  const h3 = caps?.prompt_format === "h3" ? h3Form(prompt) : null;
-  const h3Reference = h3 === "reference";
   // 说明行和正文同一种语言：提交的是英文转写稿（H3）就用英文
   const line =
     withBoard && !h3Reference ? boardLine(withBoard.shotCount, args.ratio, promptLang(prompt)) : "";
@@ -330,6 +353,12 @@ export function planSegmentInput(args: {
         ...built.errors,
       };
     }
+    if (composed.voiceless.length > 0) {
+      built.errors = {
+        prompt: `转写稿把「${composed.voiceless.join("、")}」当音色参考，但这次没有带上它的声音；请恢复音色或参考音频，或重新转写`,
+        ...built.errors,
+      };
+    }
     const maxLength = caps?.prompt?.max_length ?? 0;
     if (maxLength > 0 && [...composed.prompt].length > maxLength) {
       built.errors = { prompt: `提示词不能超过 ${maxLength} 个字`, ...built.errors };
@@ -357,6 +386,10 @@ export function planSegmentInput(args: {
     built.errors.generate_audio ??= "使用参考音频时请开启声音生成";
 
   const notices = [...bindings.notices];
+  if (voiced.unusedLooks.length > 0)
+    notices.push(
+      `转写稿只把「${voiced.unusedLooks.join("、")}」当音色参考，它的形象图这次不带入；要用形象图请重新转写`,
+    );
   if (board.state === "stale") notices.push("故事板已过期，原稿在出图之后改过");
   const duration = durationField(caps);
   if (duration) {

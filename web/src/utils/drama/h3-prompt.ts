@@ -1,5 +1,5 @@
 import { findPreset } from "@/constants/presets";
-import { expandPrompt } from "@/utils/canvas/prompt-tokens";
+import { expandPrompt, formatPromptPreset, parsePrompt } from "@/utils/canvas/prompt-tokens";
 import { toAssetNumber, type IncomingLink } from "@/utils/tasks/capabilities";
 
 import { BOARD_RATIO, boardLayout } from "./board";
@@ -148,14 +148,45 @@ export function h3BoardLines(
   return { definition, retention };
 }
 
+/** subject_definitions 里的主体定义行：以 <Subject N> 开头 */
+const SUBJECT_LINE = /^\s*<Subject \d+>/;
+
+/** 一段文字里引用到的节点 id */
+const refIdsOf = (text: string): string[] =>
+  parsePrompt(text).flatMap((seg) => (seg.type === "ref" ? [seg.id] : []));
+
+/** 把一行里的引用按 fn 换掉，预设 token 原样留给后面的通用展开 */
+const replaceRefs = (line: string, fn: (id: string, label: string) => string): string =>
+  parsePrompt(line)
+    .map((seg) =>
+      seg.type === "text"
+        ? seg.text
+        : seg.type === "ref"
+          ? fn(seg.id, seg.label)
+          : formatPromptPreset(seg.kind, seg.id, seg.label),
+    )
+    .join("");
+
+/**
+ * 转写稿里只当声音参考用的引用：在稿子里出现、却不在任何 <Subject N> 定义行里（转写时只有声音的旁白、音频）。
+ * 提交时只带它的声音，角色后来补上的形象图转写稿没有用到，不带。
+ */
+export function h3VoiceOnlyRefs(prompt: string): Set<string> {
+  const definitions = splitSections(prompt).find((item) => item.name === "subject_definitions");
+  const looks = new Set(
+    (definitions?.lines ?? []).filter((line) => SUBJECT_LINE.test(line)).flatMap(refIdsOf),
+  );
+  return new Set(refIdsOf(prompt).filter((id) => !looks.has(id)));
+}
+
 /** 转写稿第 N 号主体的说话人编号：正文里第一次写成「<Subject N> (Sx)」的那个 */
 function speakerOf(prompt: string, subject: number): string | null {
   return prompt.match(new RegExp(`<Subject ${subject}>\\s*\\((S\\d+)\\)`))?.[1] ?? null;
 }
 
-/** subject_definitions 里含这个引用、并以 <Subject N> 开头的那一行的 N */
+/** subject_definitions 里含这个引用的 <Subject N> 定义行的 N */
 function subjectOf(lines: string[], id: string): number | null {
-  const line = lines.find((item) => item.includes(`](${id})`));
+  const line = lines.find((item) => SUBJECT_LINE.test(item) && refIdsOf(item).includes(id));
   const match = line?.match(/^\s*<Subject (\d+)>/);
   return match ? Number(match[1]) : null;
 }
@@ -165,24 +196,27 @@ const numbers = (value: unknown): number[] =>
 
 /**
  * 把全参考六段转写稿组装成提交给 H3 的最终提示词：
- * - `@[名](节点id)` 换成这次实际上传的素材编号：有图的资产 → <Picture N>（角色主图 + 补充图写成 and 连起来），
- *   只有声音的资产（音频、只有音色的旁白角色）→ <Audio N>；没带上素材的退回成名字，不编造编号；
+ * - `@[名](节点id)` 按它在转写稿里的用途换成这次实际上传的素材编号：写在 subject_definitions 的 <Subject N> 定义行里
+ *   是外观参考 → <Picture N>（角色主图 + 补充图写成 and 连起来）；其余位置（以引用开头的音色定义行、
+ *   retention_analysis 的 reference 行）是声音参考 → <Audio N>（角色音色或音频资产）。用途需要的素材没带上时退回名字，
+ *   不拿另一种素材顶替，由调用方阻止提交；
  * - 带故事板时在 subject_definitions、retention_analysis 最前面各加一行故事板说明；
- * - 角色同时带了形象和音色时，在两段末尾补上 <Audio N> 的音色定义和保留说明（主体和说话人编号取自转写稿）；
+ * - 定义成 <Subject N> 的角色同时带了形象和音色、转写稿又没写它的音色定义行时，在两段末尾补上 <Audio N> 的音色定义和保留说明
+ *   （主体和说话人编号取自转写稿）；
  * - 不追加中文【人物参考】【人物音色对应】：对应关系已写在 subject_definitions 里。
  * @param prompt 转写稿
  * @param links 提示词里引用的资产连线（不含故事板）
  * @param input 已组装好的 input（取 images / audios 的顺序）
  * @param board 带入的故事板；没带为 null
  * @returns prompt 最终提示词；boardLine 故事板加进去的两行（定义 + 保留说明，空格连接，片场预览用），没带为空串；
- *   lookless 在 <Subject N> 定义里作外观参考、这次却一张形象图都没带上的角色名（调用方据此阻止提交）
+ *   lookless 当外观参考、这次却一张形象图都没带上的角色名；voiceless 当声音参考、这次却没带上声音的引用名（调用方据此阻止提交）
  */
 export function composeH3Reference(args: {
   prompt: string;
   links: readonly IncomingLink[];
   input: Record<string, unknown>;
   board: { assetId: string; shotCount: number; ratio: string } | null;
-}): { prompt: string; boardLine: string; lookless: string[] } {
+}): { prompt: string; boardLine: string; lookless: string[]; voiceless: string[] } {
   const images = numbers(args.input.images);
   const audios = numbers(args.input.audios);
   const labelOf = (list: number[], word: string, id: string | null | undefined) => {
@@ -203,47 +237,52 @@ export function composeH3Reference(args: {
   const find = (name: string) => sections.find((item) => item.name === name);
   const definitions = find("subject_definitions");
   const retention = find("retention_analysis");
+  const definitionLines = definitions?.lines ?? [];
 
-  // 转写时有形象图、这次一张都没带上的角色：它在 <Subject N> 定义行里是外观参考，不能换成音色编号，
-  // 只能退回名字并阻止提交（恢复角色图或重新转写）。只靠音色出场的角色（旁白）不写成 <Subject N>，不受影响。
   const lookless = new Map<string, string>();
-  for (const line of definitions?.lines ?? []) {
-    if (!/^\s*<Subject \d+>/.test(line)) continue;
-    for (const match of line.matchAll(/@\[([^\]]+)\]\(([^)]+)\)/g)) {
-      const link = byId.get(match[2]);
-      if (link?.character && rolePictures(link).length === 0)
-        lookless.set(match[2], link.character.name || match[1]);
-    }
-  }
-  const resolve = (id: string, label: string) => {
+  const voiceless = new Map<string, string>();
+  /** 外观参考：角色换成它的图；一张都没带上时退回名字，不换成音色编号 */
+  const asLook = (id: string, label: string) => {
     const link = byId.get(id);
     if (!link) return label;
     if (link.character) {
       const pictures = rolePictures(link);
       if (pictures.length > 0) return joinAnd(pictures);
-      if (lookless.has(id)) return label;
-      return sound(link.character.voiceAssetId) || label;
+      lookless.set(id, link.character.name || label);
+      return label;
     }
     if (link.sourceKind === "audio") return sound(link.assetId) || label;
     return picture(link.assetId) || label;
   };
+  /** 声音参考：角色换成它的音色、音频资产换成它自己；没带上时退回名字，不换成图片编号 */
+  const asVoice = (id: string, label: string) => {
+    const link = byId.get(id);
+    if (!link) return label;
+    if (!link.character && link.sourceKind !== "audio") return picture(link.assetId) || label;
+    const audio = sound(link.character ? link.character.voiceAssetId : link.assetId);
+    if (!audio) voiceless.set(id, link.character?.name || label);
+    return audio || label;
+  };
 
-  // 角色音色：形象和声音都带上了，转写稿只写了主体那一行，这里补音色那一行
+  // 角色音色：定义成 <Subject N> 的角色形象和声音都带上了、转写稿只写了主体那一行时，这里补音色那一行；
+  // 转写稿自己写了音色定义行的不再补
+  const voiceLined = new Set(
+    definitionLines.filter((line) => !SUBJECT_LINE.test(line)).flatMap(refIdsOf),
+  );
   const voiceDefs: string[] = [];
   const voiceRets: string[] = [];
   for (const link of args.links) {
     const role = link.character;
-    if (!role || rolePictures(link).length === 0) continue;
+    if (!role || voiceLined.has(link.sourceId) || rolePictures(link).length === 0) continue;
     const audio = sound(role.voiceAssetId);
-    if (!audio) continue;
-    const subject = definitions ? subjectOf(definitions.lines, link.sourceId) : null;
-    const target = subject ? `<Subject ${subject}>` : role.name;
-    const speaker = subject ? speakerOf(args.prompt, subject) : null;
+    const subject = subjectOf(definitionLines, link.sourceId);
+    if (!audio || !subject) continue;
+    const speaker = speakerOf(args.prompt, subject);
     voiceDefs.push(
-      `${audio} is the voice-timbre reference for ${target}${speaker ? ` (${speaker})` : ""}.`,
+      `${audio} is the voice-timbre reference for <Subject ${subject}>${speaker ? ` (${speaker})` : ""}.`,
     );
     voiceRets.push(
-      `${audio}: reference - ${target} speaks with the voice timbre of ${audio}; the words in the sample are not reused.`,
+      `${audio}: reference - <Subject ${subject}> speaks with the voice timbre of ${audio}; the words in the sample are not reused.`,
     );
   }
 
@@ -253,11 +292,11 @@ export function composeH3Reference(args: {
       ? h3BoardLines(args.board.shotCount, args.board.ratio, boardIndex + 1)
       : null;
   if (definitions) {
-    definitions.lines = [
-      ...(boardLines ? [boardLines.definition] : []),
-      ...trimLines(definitions.lines),
-      ...voiceDefs,
-    ];
+    // 定义段逐行按用途换：<Subject N> 行是外观，其余是声音
+    const lines = trimLines(definitions.lines).map((line) =>
+      replaceRefs(line, SUBJECT_LINE.test(line) ? asLook : asVoice),
+    );
+    definitions.lines = [...(boardLines ? [boardLines.definition] : []), ...lines, ...voiceDefs];
   }
   if (retention) {
     retention.lines = [
@@ -266,11 +305,18 @@ export function composeH3Reference(args: {
       ...voiceRets,
     ];
   }
+  // 定义段以外的引用（retention_analysis 的 reference 行，以及手改后写在别处的）按它在定义段里的用途换
+  const voiceOnly = h3VoiceOnlyRefs(args.prompt);
   const joined = joinSections(sections);
-  const prompt = expandPrompt(joined, resolve, (kind, id) => findPreset(kind, id)?.prompt);
+  const prompt = expandPrompt(
+    joined,
+    (id, label) => (voiceOnly.has(id) ? asVoice : asLook)(id, label),
+    (kind, id) => findPreset(kind, id)?.prompt,
+  );
   return {
     prompt,
     boardLine: boardLines ? `${boardLines.definition} ${boardLines.retention}` : "",
     lookless: [...new Set(lookless.values())],
+    voiceless: [...new Set(voiceless.values())],
   };
 }

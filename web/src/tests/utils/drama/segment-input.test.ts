@@ -689,6 +689,95 @@ describe("planSegmentInput：H3 全参考写法按官方格式组装", () => {
     expect(plan.errors.prompt).toContain("重新转写");
   });
 
+  /** 旁白角色转写时只有音色：转写稿里它只出现在音色定义行和保留说明行，不是 <Subject N> */
+  const narratorVoiceLines = h3Reference
+    .replace(
+      "with a stone archway.\n",
+      "with a stone archway.\n@[旁白](n4) is the voice-timbre reference for the narrator (S2).\n",
+    )
+    .replace(
+      "the archway is retained.\n",
+      "the archway is retained.\n@[旁白](n4): reference - only the narrator's timbre is followed.\n",
+    );
+  const narratorVoice: NodeCharacter["voice"] = {
+    mode: "audio",
+    assetId: "19",
+    src: "https://cdn/19",
+    origin: "upload",
+  };
+  /** 旁白角色卡：主图 7、补充图 8、音色 19（withVoice 为假时没有音色） */
+  const narrator = (withVoice = true) =>
+    character("n4", {
+      name: "旁白",
+      label: "旁白",
+      assetId: "7",
+      src: "https://cdn/7",
+      character: roleData({
+        name: "旁白",
+        extras: [{ assetId: "8", src: "https://cdn/8" }],
+        voice: withVoice ? narratorVoice : undefined,
+      }),
+    });
+
+  test("旁白转写后又补了角色图：音色定义仍指向原音频，转写稿没用到的形象图不带入", () => {
+    const plan = planSegmentInput({
+      ...base,
+      caps: h3Caps(),
+      prompt: narratorVoiceLines,
+      assets: [...assets, narrator()],
+    });
+    expect(plan.errors).toEqual({});
+    expect(plan.input.images).toEqual([5, 1, 2]);
+    expect(plan.input.audios).toEqual([9, 19]);
+    const prompt = plan.input.prompt as string;
+    expect(prompt).toContain("<Audio 2> is the voice-timbre reference for the narrator (S2).");
+    expect(prompt).toContain("<Audio 2>: reference - only the narrator's timbre is followed.");
+    expect(prompt).toContain("<Audio 1> is the voice-timbre reference for <Subject 1> (S1).");
+    // 不再为旁白补一行音色定义：转写稿已经写了
+    expect(prompt.match(/is the voice-timbre reference for/g)).toHaveLength(2);
+    expect(prompt).not.toContain("<Picture 4>");
+    const view = plan.refs.find((ref) => ref.id === "n4");
+    expect(view).toMatchObject({ imageCount: 0, voice: "used" });
+    expect(plan.notices.join("")).toContain("旁白");
+    expect(plan.notices.join("")).toContain("重新转写");
+  });
+
+  test.each([
+    ["角色音色被移除", () => narrator(false)],
+    ["旁白音频没有素材", () => audio("n4", { src: null, assetId: undefined })],
+  ])(
+    "转写稿把引用当音色参考、这次却没带上声音（%s）：不填成图片编号，阻止提交并提示恢复音色或重新转写",
+    (_, make) => {
+      const plan = planSegmentInput({
+        ...base,
+        caps: h3Caps(),
+        prompt: narratorVoiceLines,
+        assets: [...assets, make()],
+      });
+      expect(plan.input.prompt as string).not.toMatch(
+        /<Picture \d+> is the voice-timbre reference/,
+      );
+      expect(plan.errors.prompt).toContain("旁白");
+      expect(plan.errors.prompt).toContain("音色");
+      expect(plan.errors.prompt).toContain("重新转写");
+    },
+  );
+
+  test("转写稿给有形象的角色也写了音色定义行：那一行填音频编号，不再重复补一行", () => {
+    const both = h3Reference.replace(
+      "with short black hair.\n",
+      "with short black hair.\n@[林川](n1) is the voice-timbre reference for <Subject 1> (S1).\n",
+    );
+    const plan = planSegmentInput({ ...base, caps: h3Caps(), prompt: both, assets });
+    expect(plan.errors).toEqual({});
+    const prompt = plan.input.prompt as string;
+    expect(prompt).toContain("in <Picture 2> and <Picture 3>, with short black hair.");
+    expect(
+      prompt.match(/<Audio 1> is the voice-timbre reference for <Subject 1> \(S1\)\./g),
+    ).toHaveLength(1);
+    expect(prompt).not.toMatch(/<Picture \d+> is the voice-timbre reference/);
+  });
+
   test("只支持全能参考的模型、这次一个参考素材都带不上：阻止提交，提示先准备参考素材", () => {
     const empty = [
       character("n1", {
