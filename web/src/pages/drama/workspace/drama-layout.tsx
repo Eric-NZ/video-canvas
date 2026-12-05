@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState, createContext, useContext } f
 import { toast } from "sonner";
 
 import { previewDramaLayout } from "@/api/canvas";
-import { useCanvasEditor } from "@/components/canvas-editor/editor-api";
+import { useCanvasEditor, useCanvasEditorNodes } from "@/components/canvas-editor/editor-api";
 import { Button } from "@/components/ui/button";
 import type { CanvasEdge, FlowNode } from "@/types";
 import { agentPatchMerge } from "@/utils/canvas/canvas-persistence";
@@ -14,7 +14,8 @@ const LayoutActions = createContext<{ run: () => void; disabled: boolean } | nul
 
 /** 在编辑器里应用一个布局事务。后台新建节点在入库时归组；这里也覆盖列表中新建的资产与提取的场次。 */
 export function DramaLayout({ children }: { children: React.ReactNode }) {
-  const { canvasId, nodes, readOnly } = useCanvasEditor();
+  const { canvasId, readOnly } = useCanvasEditor();
+  const nodes = useCanvasEditorNodes();
   const { getNodes, setNodes } = useReactFlow<FlowNode, CanvasEdge>();
   const [busy, setBusy] = useState(false);
   const serial = useRef<Promise<void>>(Promise.resolve());

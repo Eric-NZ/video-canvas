@@ -7,15 +7,25 @@ import {
   Sparkles,
   UserRoundX,
 } from "lucide-react";
-import { useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type ReactNode,
+} from "react";
 import { useNavigate } from "react-router";
+import { useShallow } from "zustand/react/shallow";
 
 import {
   CanvasGenerationProgressLayer,
   CanvasPresenceLayer,
   CanvasPresenceRoster,
 } from "@/components/canvas-editor/collaboration-presence";
-import { useCanvasEditor } from "@/components/canvas-editor/editor-api";
+import { useCanvasEditor, useCanvasEditorNodes } from "@/components/canvas-editor/editor-api";
 import { CanvasExitDialog } from "@/components/canvas-workbench/canvas-exit-dialog";
 import { hasCanvasCapability } from "@/components/canvas-workbench/canvas-session";
 import { createCollaborationCanvasSession } from "@/hooks/canvas-session-factories";
@@ -70,7 +80,9 @@ export function CollaborationWorkbench({
     presence.getRoster,
     presence.getRoster,
   );
-  const selectedNode = editor.nodes.find((node) => node.selected && node.type !== "group");
+  const selectedNodeId = useCanvasEditorNodes(
+    (nodes) => nodes.find((node) => node.selected && node.type !== "group")?.id,
+  );
   const collaborationAdapters = useMemo(
     () =>
       createCanvasCollaborationAdapters({
@@ -102,52 +114,87 @@ export function CollaborationWorkbench({
     () => ({ ...collaborationAdapters.history, open: () => setHistoryOpen(true) }),
     [collaborationAdapters.history],
   );
+  const { canvasId, locateNode } = editor;
+  const nodeIds = useCanvasEditorNodes(useShallow((nodes) => nodes.map((node) => node.id)));
   const collaborationSurface = useMemo(
     () => ({
-      canvasId: editor.canvasId,
+      canvasId,
       epoch,
-      locateNode: editor.locateNode,
-      hasNode: (id: string) => editor.nodes.some((node) => node.id === id),
+      locateNode,
+      hasNode: (id: string) => nodeIds.includes(id),
       finishRetirement: () => {
         discardAccess();
-        navigate(`/canvas/${editor.canvasId}`, { replace: true });
+        navigate(`/canvas/${canvasId}`, { replace: true });
       },
       openCopy: (id: string) => navigate(`/canvas/${encodeURIComponent(id)}`),
     }),
-    [discardAccess, editor.canvasId, editor.locateNode, editor.nodes, epoch, navigate],
+    [canvasId, discardAccess, epoch, locateNode, navigate, nodeIds],
   );
-  const session = createCollaborationCanvasSession(editor, {
-    connection,
-    collaboration: collaborationSurface,
-    onlineCount: roster.length,
-    tasks: controls.taskHistory.adapter,
-    openTaskHistory: controls.openTaskHistory,
-    adapters: {
+  const {
+    dispose,
+    openTaskHistory,
+    startExport,
+    taskHistory: { adapter: tasks },
+  } = controls;
+  const { leave } = collaborationAdapters;
+  const callbacks = useRef({ discardAccess, leave, navigate });
+  useLayoutEffect(() => {
+    callbacks.current = { discardAccess, leave, navigate };
+  }, [discardAccess, leave, navigate]);
+  const leaveCanvas = useCallback(async () => {
+    const current = callbacks.current;
+    await current.leave();
+    current.discardAccess();
+    current.navigate(sharedPath, { replace: true });
+  }, []);
+  const revision = editor.getVersion();
+  const onlineCount = roster.length;
+  const session = useMemo(
+    () =>
+      createCollaborationCanvasSession(editor, {
+        connection,
+        revision,
+        collaboration: collaborationSurface,
+        onlineCount,
+        tasks,
+        openTaskHistory,
+        adapters: {
+          presence,
+          comments: commentsAdapter,
+          history: historyAdapter,
+          members: canvasMemberRequests,
+          conflicts: {
+            open: () => setConflictsOpen(true),
+            ...connection.conflicts,
+          },
+          mode: collaborationAdapters.mode,
+          archive: connection.state.capabilities.has("archive") ? archiveAdapter : undefined,
+          mentions: collaborationAdapters.mentions,
+        },
+        commands: { export: startExport, leave: leaveCanvas },
+        dispose: () => {
+          dispose();
+          connection.dispose();
+        },
+      }),
+    [
+      archiveAdapter,
+      collaborationAdapters,
+      collaborationSurface,
+      commentsAdapter,
+      connection,
+      dispose,
+      editor,
+      startExport,
+      historyAdapter,
+      leaveCanvas,
+      onlineCount,
+      openTaskHistory,
       presence,
-      comments: commentsAdapter,
-      history: historyAdapter,
-      members: canvasMemberRequests,
-      conflicts: {
-        open: () => setConflictsOpen(true),
-        ...connection.conflicts,
-      },
-      mode: collaborationAdapters.mode,
-      archive: connection.state.capabilities.has("archive") ? archiveAdapter : undefined,
-      mentions: collaborationAdapters.mentions,
-    },
-    commands: {
-      export: controls.startExport,
-      leave: async () => {
-        await collaborationAdapters.leave();
-        discardAccess();
-        navigate(sharedPath, { replace: true });
-      },
-    },
-    dispose: () => {
-      controls.dispose();
-      connection.dispose();
-    },
-  });
+      revision,
+      tasks,
+    ],
+  );
   const canFollow = hasCanvasCapability(session, "follow");
   useEffect(() => {
     if (!canFollow) presence.stopFollowing();
@@ -169,9 +216,9 @@ export function CollaborationWorkbench({
         capability: "comment",
         label: "查看所选节点的评论",
         icon: <MessageSquare />,
-        disabled: () => !selectedNode,
+        disabled: () => !selectedNodeId,
         onInvoke: () => {
-          if (selectedNode) session.comments?.open(selectedNode.id);
+          if (selectedNodeId) session.comments?.open(selectedNodeId);
         },
       },
       {

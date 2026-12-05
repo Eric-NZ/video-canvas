@@ -14,7 +14,6 @@ import {
 } from "@/store/storyboard-split";
 import type { CanvasEdge, CanvasNode } from "@/types";
 import { useCurrentCanvasId } from "@/utils/canvas/canvas-id";
-import { useOptionalCanvasSession } from "@/components/canvas-workbench/canvas-session";
 import { useCanvasGeneration } from "./canvas-generation-adapter";
 import { ApiError } from "@/utils/requests/request";
 import { emptyStoryboard, normalizeStoryboard } from "@/utils/storyboard/shots";
@@ -144,7 +143,7 @@ const storyboardNodeIds = (nodes: CanvasNode[]) =>
  */
 export function useStoryboardSplitSync() {
   const canvasId = useCurrentCanvasId();
-  const epoch = useOptionalCanvasSession()?.generation?.epoch;
+  const { epoch } = useCanvasGeneration();
   const { getNode, getNodes, updateNodeData } = useReactFlow<CanvasNode, CanvasEdge>();
   const history = useCanvasHistoryContext();
   const nodeIds = useStore((state) => storyboardNodeIds(state.nodes as CanvasNode[]));

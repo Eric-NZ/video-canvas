@@ -94,11 +94,11 @@ export function createTerminatedCanvasSession(
   };
 }
 
-function editableState(editor: SessionEditor) {
+function editableState(editor: SessionEditor, revision = editor.getVersion()) {
   return {
     title: editor.title,
     saveStatus: editor.saveStatus,
-    revision: editor.getVersion(),
+    revision,
     canUndo: editor.history.canUndo,
     canRedo: editor.history.canRedo,
   };
@@ -142,6 +142,8 @@ export function createPersonalCanvasSession(
     archive,
     members,
     embedded,
+    revision,
+    hasUnsaved = editor.graphAdapter.localSync?.hasUnsaved() ?? false,
   }: EditableOptions & {
     exportCanvas?: CanvasSessionCommands["export"];
     leave?: CanvasSessionCommands["leave"];
@@ -151,15 +153,19 @@ export function createPersonalCanvasSession(
     archive?: CanvasSession["archive"];
     members?: CanvasSession["members"];
     embedded?: boolean;
+    /** 当前图谱版本。 */
+    revision?: CanvasVersion;
+    /** 当前图谱是否有未保存的修改。 */
+    hasUnsaved?: boolean;
   },
 ): CanvasSession {
   const graph = editor.graphAdapter;
   const editable = graph.policy !== "readonly";
   const state = {
-    ...editableState(editor),
+    ...editableState(editor, revision),
     mode: "personal",
     role: editable ? "owner" : "viewer",
-    pendingCount: Number(graph.localSync?.hasUnsaved() ?? false),
+    pendingCount: Number(hasUnsaved),
     conflictCount: Number(editor.saveStatus === "conflict"),
     ended: false,
     creatingCanvas,
@@ -200,6 +206,8 @@ export function createCollaborationCanvasSession(
   editor: SessionEditor,
   options: EditableOptions & {
     connection: CollaborationWorkbenchConnection;
+    /** 当前图谱版本。 */
+    revision: CanvasVersion;
     collaboration: NonNullable<CanvasSession["collaboration"]>;
     onlineCount: number;
     adapters: Pick<
@@ -220,7 +228,7 @@ export function createCollaborationCanvasSession(
   const { members } = adapters;
   const { generation, library, state: connectionState, retrySync } = connection;
   const state = {
-    ...editableState(editor),
+    ...editableState(editor, options.revision),
     ...connectionState,
     mode: "collaboration-editor",
     onlineCount: options.onlineCount,

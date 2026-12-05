@@ -1,7 +1,9 @@
 import {
   cloneElement,
+  createContext,
   memo,
   useCallback,
+  useContext,
   useEffect,
   useImperativeHandle,
   useLayoutEffect,
@@ -13,11 +15,13 @@ import {
   type Ref,
 } from "react";
 import {
+  applyNodeChanges,
   SelectionMode,
   useEdgesState,
-  useNodesState,
   useReactFlow,
+  useStoreApi,
   type NodeChange,
+  type NodePositionChange,
   type EdgeChange,
   type OnBeforeDelete,
   type OnNodeDrag,
@@ -123,7 +127,7 @@ import { useGroupOps } from "./use-group-ops";
 import { useClearSelection, useFocusNode, useLocateNode, useSelectNode } from "./use-focus-node";
 import { ConflictDialog } from "./conflict-dialog";
 import {
-  CanvasEditorApiProvider,
+  CanvasEditorProviders,
   type CanvasEditorApi,
   type CanvasEditorCommands,
 } from "./editor-api";
@@ -162,6 +166,34 @@ const taskIdsOf = (nodes: FlowNode[]) =>
 
 const ignoreVersion = () => {};
 const noUnsaved = () => false;
+
+/** 带坐标的拖动帧可以直接更新 React Flow 视图。 */
+function isDragMove(
+  change: NodeChange<FlowNode>,
+): change is NodePositionChange & { position: FlowNode["position"] } {
+  return change.type === "position" && change.dragging === true && change.position !== undefined;
+}
+
+/** React Flow 的内容替换会携带视图坐标，保存仍以这次拖动之前的落点为准。 */
+function applyCommittedNodeChanges(
+  changes: NodeChange<FlowNode>[],
+  current: FlowNode[],
+  viewReplacements: ReadonlySet<NodeChange<FlowNode>>,
+) {
+  if (!viewReplacements.size) return applyNodeChanges(changes, current);
+  return applyNodeChanges(
+    changes.map((change) => {
+      if (change.type !== "replace" || !viewReplacements.has(change)) return change;
+      const previous = current.find((node) => node.id === change.id);
+      if (!previous || previous.parentId !== change.item.parentId) return change;
+      return {
+        ...change,
+        item: { ...change.item, position: previous.position, dragging: previous.dragging },
+      };
+    }),
+    current,
+  );
+}
 
 function projectCollaborationEdges(
   edges: CanvasGraphDto["edges"],
@@ -303,8 +335,10 @@ const EditableCanvasEditor = memo(function EditableCanvasEditor({
     sessionRef.current = session;
   }, []);
   const initial = useMemo(() => deserializeGraph(canvas.graph), [canvas.graph]);
-  const [nodes, setNodes, applyNodesChange] = useNodesState<FlowNode>(initial.nodes);
+  const [nodes, setNodes] = useState(initial.nodes);
   const [edges, setEdges, applyEdgesChange] = useEdgesState<CanvasEdge>(initial.edges);
+  const flowStore = useStoreApi<FlowNode, CanvasEdge>();
+  const dragPositions = useRef(new Map<string, FlowNode["position"]>());
   const [contentNodes, setContentNodes] = useContentNodes(nodes, setNodes);
   const { getViewport, setViewport, screenToFlowPosition, getNode, getNodes, deleteElements } =
     useReactFlow<FlowNode, CanvasEdge>();
@@ -394,9 +428,6 @@ const EditableCanvasEditor = memo(function EditableCanvasEditor({
     return finished;
   }, []);
   const collaborationCommits = useRef<(() => void)[]>([]);
-  useLayoutEffect(() => {
-    for (const committed of collaborationCommits.current.splice(0)) committed();
-  }, [nodes]);
   const renderCollaborationGraph = useCallback(
     (graph: CanvasGraphDto, committed?: () => void) => {
       const previous = previousCollaborationGraph.current;
@@ -432,6 +463,11 @@ const EditableCanvasEditor = memo(function EditableCanvasEditor({
           (isUploading(node.data) || isUploadFailed(node.data)),
       );
       nextNodes.push(...localUploads);
+      for (const id of dragPositions.current.keys()) {
+        if (nextNodes.some((node) => node.id === id)) continue;
+        dragPositions.current.delete(id);
+        collaborationGestures.current.delete(id);
+      }
       const currentEdges = edgesRef.current;
       const nextEdges = projectCollaborationEdges(
         graph.edges,
@@ -496,6 +532,7 @@ const EditableCanvasEditor = memo(function EditableCanvasEditor({
           }
         }
         if (change.type === "remove") {
+          dragPositions.current.delete(change.id);
           collaborationGestures.current.delete(change.id);
           // 删掉还在上传的节点就是取消上传
           uploadRunner.cancel(change.id);
@@ -512,8 +549,34 @@ const EditableCanvasEditor = memo(function EditableCanvasEditor({
           if (removed && !isGroupNode(removed)) releaseObjectUrl(removed.data.src);
         }
       }
+      if (changes.every(isDragMove)) {
+        const flow = flowStore.getState();
+        for (const { id, position } of changes) {
+          if (flow.nodeLookup.has(id)) dragPositions.current.set(id, position);
+        }
+        flow.setNodes(applyNodeChanges(changes, flow.nodes));
+        return;
+      }
+      const viewReplacements = new Set<NodeChange<FlowNode>>();
+      const committedChanges = changes.flatMap((change) => {
+        if (isDragMove(change) && flowStore.getState().nodeLookup.has(change.id)) {
+          dragPositions.current.set(change.id, change.position);
+          return [];
+        }
+        if (change.type === "replace" && change.item.dragging) {
+          const live = dragPositions.current.get(change.id);
+          if (live?.x === change.item.position.x && live.y === change.item.position.y)
+            viewReplacements.add(change);
+        }
+        if (change.type === "position" && change.dragging === false) {
+          const live = dragPositions.current.get(change.id);
+          dragPositions.current.delete(change.id);
+          if (!change.position && live) return [{ ...change, position: live }];
+        }
+        return [change];
+      });
       // 测量产生的尺寸变化不算内容改动；缩放组框（NodeResizer）发出的带 setAttributes，要存
-      const persistent = changes.filter(
+      const persistent = committedChanges.filter(
         (change) =>
           change.type !== "select" && (change.type !== "dimensions" || change.setAttributes),
       );
@@ -521,14 +584,28 @@ const EditableCanvasEditor = memo(function EditableCanvasEditor({
       changeSaveRef.current =
         persistent.length > 0 &&
         !persistent.every((change) => change.type === "position" && change.dragging);
-      applyNodesChange(changes);
+      setNodes((current) => applyCommittedNodeChanges(committedChanges, current, viewReplacements));
     },
-    [adjustChanges, applyNodesChange, collaborationVersion, policy, pruneOnChange],
+    [adjustChanges, collaborationVersion, flowStore, policy, pruneOnChange],
   );
-  useEffect(() => {
+  useLayoutEffect(() => {
     nodesRef.current = nodes;
+    if (!editable) dragPositions.current.clear();
+    const live = dragPositions.current;
+    /** 在提交时把页面节点和实时拖动坐标一起写入视图，避免 React Flow 的 nodes 属性覆盖手势。 */
+    flowStore.getState().setNodes(
+      live.size
+        ? nodes.map((node) => {
+            const position = live.get(node.id);
+            return position ? { ...node, position, dragging: true } : node;
+          })
+        : nodes,
+    );
+    for (const committed of collaborationCommits.current.splice(0)) committed();
+  }, [editable, flowStore, nodes]);
+  useEffect(() => {
     edgesRef.current = edges;
-  }, [nodes, edges]);
+  }, [edges]);
   /**
    * 只读时不写节点内容：节点里的就地编辑（标题、放素材、任务回填、Agent 补丁）最后都落到这里，
    * 挡在这里，漏掉某个按钮也不会真的改到画布。
@@ -616,15 +693,19 @@ const EditableCanvasEditor = memo(function EditableCanvasEditor({
     enabled: graphAdapter.supportsLocalHistory,
   });
   const remoteHistory = graphAdapter.historyCommands;
-  const history = remoteHistory
-    ? {
-        ...localHistory,
-        undo: remoteHistory.undo,
-        redo: remoteHistory.redo,
-        canUndo: remoteHistory.historyAvailable,
-        canRedo: remoteHistory.historyAvailable,
-      }
-    : localHistory;
+  const history = useMemo(
+    () =>
+      remoteHistory
+        ? {
+            ...localHistory,
+            undo: remoteHistory.undo,
+            redo: remoteHistory.redo,
+            canUndo: remoteHistory.historyAvailable,
+            canRedo: remoteHistory.historyAvailable,
+          }
+        : localHistory,
+    [localHistory, remoteHistory],
+  );
   const agentSync = useAgentCanvasSync({
     canvas,
     getVersion,
@@ -671,7 +752,7 @@ const EditableCanvasEditor = memo(function EditableCanvasEditor({
     useCallback((id: string) => askDeleteGroup([id]), [askDeleteGroup]),
   );
   const groupOps = useGroupOps(groupUi);
-  const groupDrag = useGroupDrag(groupUi);
+  const groupDrag = useGroupDrag(groupUi, setNodes);
   const { onNodeDragStop: groupDragStop } = groupDrag;
   /** 松手：组归属判定 + 收掉对齐辅助线；用 useCallback 保持引用稳定，免得 ReactFlow 每次渲染都换处理函数 */
   const onNodeDragStop = useCallback<OnNodeDrag<FlowNode>>(
@@ -1157,37 +1238,58 @@ const EditableCanvasEditor = memo(function EditableCanvasEditor({
     [clearSelection, focusNode, getNodes, locateNode, selectNode],
   );
   useImperativeHandle(commandsRef, () => commands, [commands]);
-  const api: CanvasEditorApi = {
-    ...commands,
-    canvasId: canvas.id,
-    graphAdapter,
-    get session() {
-      return sessionRef.current;
-    },
-    title,
-    readOnly: !editable,
-    rename: onRename,
-    saveStatus,
-    getVersion,
-    saveNow: flush,
-    nodes,
-    tool,
-    setTool,
-    history,
-    minimap,
-    setMinimap,
-    addAtCenter,
-    uploadAtCenter,
-    openAssetPicker,
-    modelGroups,
-    fill,
-  };
+  const api = useMemo<CanvasEditorApi>(
+    () => ({
+      ...commands,
+      canvasId: canvas.id,
+      graphAdapter,
+      get session() {
+        return sessionRef.current;
+      },
+      title,
+      readOnly: !editable,
+      rename: onRename,
+      saveStatus,
+      getVersion,
+      saveNow: flush,
+      tool,
+      setTool,
+      history,
+      minimap,
+      setMinimap,
+      addAtCenter,
+      uploadAtCenter,
+      openAssetPicker,
+      modelGroups,
+      fill,
+    }),
+    [
+      addAtCenter,
+      canvas.id,
+      commands,
+      editable,
+      fill,
+      flush,
+      getVersion,
+      graphAdapter,
+      history,
+      minimap,
+      modelGroups,
+      onRename,
+      openAssetPicker,
+      saveStatus,
+      setTool,
+      title,
+      tool,
+      uploadAtCenter,
+    ],
+  );
 
   return (
     // data-tool 驱动 index.css 里的光标与命中规则
     <CanvasReadOnlyProvider value={!editable}>
       <CanvasIdContext.Provider value={canvas.id}>
-        <CanvasEditorApiProvider value={api}>
+        <CanvasEditorProviders api={api} nodes={nodes}>
           <CanvasSessionRegistrationProvider value={registerSession}>
             <CanvasSessionHost host={sessionHost}>
               <NodeExtensionsProvider value={extensions}>
@@ -1213,7 +1315,6 @@ const EditableCanvasEditor = memo(function EditableCanvasEditor({
                                   <CanvasFlowSurface
                                     minimap={minimap}
                                     onMiniMapInteraction={view?.onLocalViewChange}
-                                    nodes={nodes}
                                     edges={edges}
                                     onlyRenderVisibleElements={
                                       graphAdapter.virtualizeLargeGraph && nodes.length >= 200
@@ -1477,7 +1578,7 @@ const EditableCanvasEditor = memo(function EditableCanvasEditor({
               </NodeExtensionsProvider>
             </CanvasSessionHost>
           </CanvasSessionRegistrationProvider>
-        </CanvasEditorApiProvider>
+        </CanvasEditorProviders>
       </CanvasIdContext.Provider>
     </CanvasReadOnlyProvider>
   );
@@ -1490,5 +1591,22 @@ function CanvasSessionHost({
   host?: ReactElement<{ children?: ReactNode }>;
   children: ReactNode;
 }) {
-  return host ? cloneElement(host, { children }) : children;
+  const wrapped = useMemo(
+    () => (host ? cloneElement(host, { children: <CanvasSessionScene /> }) : null),
+    [host],
+  );
+  return wrapped ? (
+    <CanvasSessionSceneContext.Provider value={children}>
+      {wrapped}
+    </CanvasSessionSceneContext.Provider>
+  ) : (
+    children
+  );
+}
+
+/** 场景随拖动更新，通过稳定的插槽进入工作台，避免每帧重渲染会话宿主。 */
+const CanvasSessionSceneContext = createContext<ReactNode>(null);
+
+function CanvasSessionScene() {
+  return useContext(CanvasSessionSceneContext);
 }

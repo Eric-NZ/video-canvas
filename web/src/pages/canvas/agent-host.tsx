@@ -8,7 +8,7 @@ import { useReactFlow } from "@xyflow/react";
 import { AnimatePresence } from "motion/react";
 import type { ReactNode } from "react";
 
-import { useCanvasEditor } from "@/components/canvas-editor/editor-api";
+import { useCanvasEditorNodes } from "@/components/canvas-editor/editor-api";
 import {
   useAgentController,
   useAgentModels,
@@ -89,7 +89,7 @@ export function AgentHostProvider({
 
 /** 与画布并排的 Agent 侧栏（CanvasEditor 的 aside 插槽）；浮窗时 Agent 盖在画布上（设计稿 画布Agent助手设计 6.8） */
 export function AgentDock() {
-  const { nodes } = useCanvasEditor();
+  const nodes = useCanvasEditorNodes();
   const { ctl, models, open, toggle } = useAgentHost();
   // 桌宠活跃时，浮窗打开后画布上的小镜收起，换成趴在输入框上沿探头
   const petActive = usePetStore((s) => s.active);

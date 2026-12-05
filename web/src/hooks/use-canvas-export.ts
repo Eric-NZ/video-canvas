@@ -7,9 +7,12 @@ import { createTransferCancel, type TransferCancel } from "@/utils/canvas/transf
 import { downloadJson } from "@/utils/canvas/transfer-file";
 
 /** 保存并导出当前画布，提供进度弹窗所需的状态与取消操作。 */
-export function useCanvasExport(
-  input: Pick<CanvasExportDeps, "canvasId" | "title" | "saveNow" | "getVersion">,
-) {
+export function useCanvasExport({
+  canvasId,
+  title,
+  saveNow,
+  getVersion,
+}: Pick<CanvasExportDeps, "canvasId" | "title" | "saveNow" | "getVersion">) {
   const [exporting, setExporting] = useState(false);
   const [cancelling, setCancelling] = useState(false);
   const transfer = useRef<TransferCancel | null>(null);
@@ -17,14 +20,17 @@ export function useCanvasExport(
   const dispose = useCallback(() => transfer.current?.cancel(), []);
   useEffect(() => dispose, [dispose]);
 
-  const startExport = async () => {
+  const startExport = useCallback(async () => {
     if (transfer.current) return;
     const active = createTransferCancel();
     transfer.current = active;
     setExporting(true);
     try {
       const outcome = await runCanvasExport({
-        ...input,
+        canvasId,
+        title,
+        saveNow,
+        getVersion,
         exportCanvas,
         signal: active.signal,
         download: downloadJson,
@@ -36,7 +42,7 @@ export function useCanvasExport(
       setCancelling(false);
       setExporting(false);
     }
-  };
+  }, [canvasId, getVersion, saveNow, title]);
 
   const cancelExport = () => {
     if (!transfer.current || transfer.current.signal.aborted) return;

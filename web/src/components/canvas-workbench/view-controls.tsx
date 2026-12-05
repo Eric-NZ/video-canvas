@@ -1,4 +1,3 @@
-import NumberFlow from "@number-flow/react";
 import { Fragment } from "react";
 import { useReactFlow, useStore } from "@xyflow/react";
 
@@ -23,6 +22,11 @@ import { CanvasActionButton } from "./action-button";
 import { createCanvasViewActions, resolveCanvasActions } from "./canvas-actions";
 import type { CanvasSessionState } from "./canvas-session";
 
+function ZoomPercentage() {
+  const percentage = useStore((state) => Math.round(state.transform[2] * 100));
+  return <span className="tabular-nums">{percentage}%</span>;
+}
+
 /** 左下角的背景切换、缩放、小地图和快捷键。 */
 export function ViewControls({
   state,
@@ -37,7 +41,6 @@ export function ViewControls({
   onOpenShortcuts?: () => void;
   onLocalViewChange?: () => void;
 }) {
-  const zoom = useStore((state) => state.transform[2]);
   const { zoomIn, zoomOut, zoomTo, fitView } = useReactFlow();
   const background = useSettingsStore((state) => state.background);
   const updateSettings = useSettingsStore((state) => state.updateSettings);
@@ -87,7 +90,7 @@ export function ViewControls({
               }
             >
               {zoomMenu.icon}
-              <NumberFlow value={Math.round(zoom * 100)} suffix="%" className="tabular-nums" />
+              <ZoomPercentage />
             </DropdownMenuTrigger>
             <DropdownMenuContent side="top" sideOffset={12} className="w-48">
               {zoomActions.map((action) => (

@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { useNavigate } from "react-router";
 import { createCanvas } from "@/api/canvas";
 import { canvasNotice } from "@/utils/pet/notice";
@@ -8,7 +8,7 @@ export function useCreatePersonalCanvas(saveNow: () => Promise<boolean>) {
   const inFlight = useRef(false);
   const [creatingCanvas, setCreating] = useState(false);
 
-  const create = async () => {
+  const create = useCallback(async () => {
     if (inFlight.current) return;
     inFlight.current = true;
     setCreating(true);
@@ -25,7 +25,7 @@ export function useCreatePersonalCanvas(saveNow: () => Promise<boolean>) {
       inFlight.current = false;
       setCreating(false);
     }
-  };
+  }, [navigate, saveNow]);
 
   return { creatingCanvas, createCanvas: create };
 }

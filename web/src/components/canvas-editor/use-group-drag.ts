@@ -1,5 +1,5 @@
-import { useCallback, useRef } from "react";
-import { useReactFlow, useStoreApi, type OnNodeDrag } from "@xyflow/react";
+import { useCallback, useRef, type Dispatch, type SetStateAction } from "react";
+import { useStoreApi, type OnNodeDrag } from "@xyflow/react";
 
 import type { CanvasEdge, FlowNode } from "@/types";
 import { isGroupNode, resolveParent, setParent } from "@/utils/canvas/group";
@@ -16,8 +16,10 @@ const nodeElement = (id: string) =>
  * - 拖动途中，会入组的目标组描边提亮（直接改 DOM 属性，不进 React state，免得整张画布每帧重渲染）；
  * - 拖的是组本身时，通知界面状态收起工具条。
  */
-export function useGroupDrag(ui: Pick<GroupUi, "setDraggingId">) {
-  const { setNodes } = useReactFlow<FlowNode, CanvasEdge>();
+export function useGroupDrag(
+  ui: Pick<GroupUi, "setDraggingId">,
+  setNodes: Dispatch<SetStateAction<FlowNode[]>>,
+) {
   const store = useStoreApi<FlowNode, CanvasEdge>();
   const { setDraggingId } = ui;
   const lit = useRef<ReadonlySet<string>>(new Set());
@@ -66,6 +68,7 @@ export function useGroupDrag(ui: Pick<GroupUi, "setDraggingId">) {
       highlight(new Set());
       setDraggingId(null);
       const skip = new Set(dragged.filter(isGroupNode).map((node) => node.id));
+      /** 归组使用同一批次已提交的落点，让移动和归组一起进入保存和撤销。 */
       setNodes((nodes) => {
         let next = nodes;
         for (const node of dragged) {
