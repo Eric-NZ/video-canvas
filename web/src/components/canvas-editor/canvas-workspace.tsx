@@ -14,7 +14,8 @@ import { useSettingsStore } from "@/store";
 import type { CanvasEdge, CanvasNode, FlowNode } from "@/types";
 
 import { CutEditorProvider } from "./cut-editor";
-import { CANVAS_MIN_ZOOM, canvasEdgeTypes, canvasNodeTypes } from "./renderers";
+import { canvasEdgeTypes, canvasNodeTypes } from "./renderers";
+import { CANVAS_MIN_ZOOM } from "./viewport";
 
 export function CanvasWorkspace({
   containerClassName,
@@ -66,7 +67,7 @@ export function CanvasFlowSurface({
       nodeTypes={canvasNodeTypes}
       edgeTypes={canvasEdgeTypes}
       defaultEdgeOptions={ANIMATED_EDGE_OPTIONS}
-      minZoom={CANVAS_MIN_ZOOM}
+      minZoom={props.minZoom ?? CANVAS_MIN_ZOOM}
       panOnScroll={!wheelZoom}
       zoomOnScroll={wheelZoom}
       zoomActivationKeyCode={wheelZoom ? null : ["Control", "Meta"]}

@@ -1,6 +1,8 @@
 import { memo, type Ref } from "react";
+import { useLocation } from "react-router";
 
 import { CanvasEditor } from "@/components/canvas-editor/canvas-editor";
+import { resolveOverviewBackend } from "@/components/canvas-editor/gpu/overview-scene";
 import type { CanvasDetailDto } from "@/api/canvas/type";
 import type { TakeoverState } from "@/hooks/use-canvas-lock";
 import type { Recovery } from "@/utils/canvas/draft-reconcile";
@@ -36,11 +38,17 @@ export const Flow = memo(function Flow({
   saveRef?: Ref<() => Promise<boolean>>;
   onConflict: (canvas: CanvasDetailDto) => void;
 }) {
-  const graphAdapter = usePersonalGraphAdapter(canvas, readOnly ?? false);
+  const { search } = useLocation();
+  const overview = new URLSearchParams(search).get("overview");
+  const graphAdapter = {
+    ...usePersonalGraphAdapter(canvas, readOnly ?? false),
+    virtualizeLargeGraph: true,
+  };
   const shortcuts = useEditableCanvasShortcuts();
   return (
     <CanvasEditor
       canvas={canvas}
+      overviewBackend={resolveOverviewBackend(overview)}
       recovery={recovery}
       onConflict={onConflict}
       graphAdapter={graphAdapter}

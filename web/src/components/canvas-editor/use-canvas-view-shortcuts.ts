@@ -29,7 +29,7 @@ export function useCanvasViewShortcuts({
         void (event.key === "-" ? zoomOut(options) : zoomIn(options));
       } else if (!mod && !event.altKey && event.shiftKey && event.code === "Digit1") {
         onLocalViewChange?.();
-        void fitView({ ...options, padding: 0.2 });
+        void fitView({ ...options, padding: 0.2, includeHiddenNodes: true });
       } else if (!mod && !event.altKey && event.shiftKey && event.code === "Digit0") {
         onLocalViewChange?.();
         void zoomTo(1, options);

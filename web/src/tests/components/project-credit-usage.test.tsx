@@ -231,6 +231,13 @@ test("协作积分切换保留明细和分类，忽略未选口径的迟到响�
     expect(trigger()?.textContent).toMatch(/已核实\s*75/);
     expect(trigger()?.querySelector(".lucide-chart-no-axes-column-increasing")).not.toBeNull();
     await dom.click(trigger());
+    /** Base UI 将弹窗的初次聚焦安排到下一帧。 */
+    const dialog = () => document.querySelector('[role="dialog"]');
+    const focusDeadline = Date.now() + 1000;
+    while (!dialog()?.contains(document.activeElement) && Date.now() < focusDeadline) {
+      await dom.flush(16);
+    }
+    expect(dialog()?.contains(document.activeElement)).toBe(true);
     const video = [...document.querySelectorAll('button[role="tab"]')].find(
       (button) => button.textContent === "视频",
     );

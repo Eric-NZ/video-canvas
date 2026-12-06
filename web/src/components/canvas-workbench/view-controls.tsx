@@ -57,7 +57,10 @@ export function ViewControls({
     zoom: {
       increase: () => changeView(() => zoomIn({ duration: VIEWPORT_DURATION })),
       decrease: () => changeView(() => zoomOut({ duration: VIEWPORT_DURATION })),
-      fit: () => changeView(() => fitView({ duration: VIEWPORT_DURATION, padding: 0.2 })),
+      fit: () =>
+        changeView(() =>
+          fitView({ duration: VIEWPORT_DURATION, padding: 0.2, includeHiddenNodes: true }),
+        ),
       reset: () => changeView(() => zoomTo(1, { duration: VIEWPORT_DURATION })),
     },
   });

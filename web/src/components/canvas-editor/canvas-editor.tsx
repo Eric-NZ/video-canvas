@@ -1,7 +1,9 @@
 import {
   cloneElement,
   createContext,
+  lazy,
   memo,
+  Suspense,
   useCallback,
   useContext,
   useEffect,
@@ -16,6 +18,8 @@ import {
 } from "react";
 import {
   applyNodeChanges,
+  applyEdgeChanges,
+  getViewportForBounds,
   SelectionMode,
   useEdgesState,
   useReactFlow,
@@ -133,6 +137,16 @@ import {
 } from "./editor-api";
 import { applyNodeDefaults, NodeExtensionsProvider, type NodeExtensions } from "./extensions";
 import { canvasEditingPolicy } from "./editing-policy";
+import {
+  hitOverviewCard,
+  hitOverviewItem,
+  projectOverviewNodes,
+  restoreOverviewHidden,
+  type GpuBackend,
+} from "./gpu/overview-scene";
+import { overviewDragIds, overviewMoveChanges } from "./gpu/overview-gesture";
+import { useGpuOverview } from "./gpu/use-overview";
+import { useOverviewGesture } from "./gpu/use-overview-gesture";
 import { OverlayGateProvider, useOverlayGate } from "./overlay-gate";
 import { NodePreviewProvider } from "./preview-context";
 import { ReadOnlyBanner } from "./readonly-banner";
@@ -144,6 +158,7 @@ import { useCanvasShortcuts } from "./use-canvas-shortcuts";
 
 /** 新节点的估算尺寸：从视口中心落节点时，让节点正中对准视口中心 */
 const NEW_NODE_SIZE = DEFAULT_NODE_SIZE;
+const GpuLayer = lazy(() => import("./gpu/gpu-layer"));
 
 /** 拖进画布的是文件，并且真落在画布元素里（不是节点弹框这类 portal 出去、经 React 冒泡上来的） */
 const isCanvasFileDrag = (event: React.DragEvent) =>
@@ -179,10 +194,18 @@ function applyCommittedNodeChanges(
   changes: NodeChange<FlowNode>[],
   current: FlowNode[],
   viewReplacements: ReadonlySet<NodeChange<FlowNode>>,
+  overviewActive: boolean,
 ) {
-  if (!viewReplacements.size) return applyNodeChanges(changes, current);
+  if (!viewReplacements.size && !overviewActive) return applyNodeChanges(changes, current);
   return applyNodeChanges(
     changes.map((change) => {
+      if (overviewActive && change.type === "add") {
+        return { ...change, item: restoreOverviewHidden(change.item) };
+      }
+      if (overviewActive && change.type === "replace") {
+        const previous = current.find((node) => node.id === change.id);
+        return { ...change, item: restoreOverviewHidden(change.item, previous) };
+      }
       if (change.type !== "replace" || !viewReplacements.has(change)) return change;
       const previous = current.find((node) => node.id === change.id);
       if (!previous || previous.parentId !== change.item.parentId) return change;
@@ -229,6 +252,8 @@ function projectCollaborationEdges(
 export type CanvasEditorProps = {
   canvas: CanvasDetailDto;
   graphAdapter: CanvasGraphAdapter;
+  /** 个人画布可通过 URL 选择远景预览后端。 */
+  overviewBackend?: GpuBackend;
   view?: { onLocalViewChange: () => void; isFollowing: () => boolean };
   /** 打开时本地草稿的对账结果：restored 是已用草稿恢复，conflict 是草稿基于的版本已过期 */
   recovery: Recovery | null;
@@ -308,6 +333,7 @@ export const CanvasEditor = memo(function CanvasEditor(
 const EditableCanvasEditor = memo(function EditableCanvasEditor({
   canvas,
   graphAdapter,
+  overviewBackend,
   view,
   recovery,
   onConflict,
@@ -336,8 +362,14 @@ const EditableCanvasEditor = memo(function EditableCanvasEditor({
   }, []);
   const initial = useMemo(() => deserializeGraph(canvas.graph), [canvas.graph]);
   const [nodes, setNodes] = useState(initial.nodes);
-  const [edges, setEdges, applyEdgesChange] = useEdgesState<CanvasEdge>(initial.edges);
+  const [edges, setEdges] = useEdgesState<CanvasEdge>(initial.edges);
   const flowStore = useStoreApi<FlowNode, CanvasEdge>();
+  const overview = useGpuOverview(overviewBackend, nodes, edges);
+  const { active: overviewActive, scene: overviewScene } = overview;
+  const visibleEdges = useMemo(
+    () => (overviewActive ? edges.map((edge) => ({ ...edge, hidden: true })) : edges),
+    [edges, overviewActive],
+  );
   const dragPositions = useRef(new Map<string, FlowNode["position"]>());
   const [contentNodes, setContentNodes] = useContentNodes(nodes, setNodes);
   const { getViewport, setViewport, screenToFlowPosition, getNode, getNodes, deleteElements } =
@@ -584,25 +616,26 @@ const EditableCanvasEditor = memo(function EditableCanvasEditor({
       changeSaveRef.current =
         persistent.length > 0 &&
         !persistent.every((change) => change.type === "position" && change.dragging);
-      setNodes((current) => applyCommittedNodeChanges(committedChanges, current, viewReplacements));
+      setNodes((current) =>
+        applyCommittedNodeChanges(committedChanges, current, viewReplacements, overviewActive),
+      );
     },
-    [adjustChanges, collaborationVersion, flowStore, policy, pruneOnChange],
+    [adjustChanges, collaborationVersion, flowStore, overviewActive, policy, pruneOnChange],
   );
   useLayoutEffect(() => {
     nodesRef.current = nodes;
     if (!editable) dragPositions.current.clear();
     const live = dragPositions.current;
     /** 在提交时把页面节点和实时拖动坐标一起写入视图，避免 React Flow 的 nodes 属性覆盖手势。 */
-    flowStore.getState().setNodes(
-      live.size
-        ? nodes.map((node) => {
-            const position = live.get(node.id);
-            return position ? { ...node, position, dragging: true } : node;
-          })
-        : nodes,
-    );
+    const projected = live.size
+      ? nodes.map((node) => {
+          const position = live.get(node.id);
+          return position ? { ...node, position, dragging: true } : node;
+        })
+      : nodes;
+    flowStore.getState().setNodes(overviewActive ? projectOverviewNodes(projected) : projected);
     for (const committed of collaborationCommits.current.splice(0)) committed();
-  }, [editable, flowStore, nodes]);
+  }, [editable, flowStore, nodes, overviewActive]);
   useEffect(() => {
     edgesRef.current = edges;
   }, [edges]);
@@ -667,9 +700,22 @@ const EditableCanvasEditor = memo(function EditableCanvasEditor({
       const allowed = policy.edges(changes);
       if (allowed.length === 0) return;
       changeSaveRef.current = allowed.some((change) => change.type !== "select");
-      applyEdgesChange(allowed);
+      setEdges((current) =>
+        applyEdgeChanges(
+          overviewActive
+            ? allowed.map((change) => {
+                if (change.type === "add")
+                  return { ...change, item: restoreOverviewHidden(change.item) };
+                if (change.type !== "replace") return change;
+                const previous = current.find((edge) => edge.id === change.id);
+                return { ...change, item: restoreOverviewHidden(change.item, previous) };
+              })
+            : allowed,
+          current,
+        ),
+      );
     },
-    [applyEdgesChange, policy],
+    [overviewActive, policy, setEdges],
   );
   useEffect(() => {
     if (!hydratedRef.current || !editable) return;
@@ -685,6 +731,7 @@ const EditableCanvasEditor = memo(function EditableCanvasEditor({
     if (fresh) void flush();
   }, [nodes, edges, changed, flush, editable]);
   const { tool, activeTool, setTool } = useCanvasTool();
+  const isPanning = activeTool === "pan";
   const localHistory = useCanvasHistory({
     nodes,
     edges,
@@ -882,6 +929,69 @@ const EditableCanvasEditor = memo(function EditableCanvasEditor({
   const selectNode = useSelectNode();
   const clearSelection = useClearSelection();
   const locateNode = useLocateNode();
+  const pickOverviewCard = (event: React.MouseEvent) =>
+    overviewScene &&
+    hitOverviewCard(
+      overviewScene,
+      screenToFlowPosition({ x: event.clientX, y: event.clientY }, { snapToGrid: false }),
+    );
+  const overviewWorldPoint = (point: FlowNode["position"]) =>
+    screenToFlowPosition(point, { snapToGrid: false });
+  const overviewSelectionChanges = (ids: ReadonlySet<string>) =>
+    nodesRef.current.flatMap((node): NodeChange<FlowNode>[] => {
+      const selected = ids.has(node.id);
+      return !node.hidden && selected !== !!node.selected
+        ? [{ id: node.id, type: "select", selected }]
+        : [];
+    });
+  const overviewGesture = useOverviewGesture({
+    enabled: overviewActive && editable && !isPanning,
+    scene: overviewScene,
+    toWorld: overviewWorldPoint,
+    getDragIds: (id) => overviewDragIds(nodesRef.current, id),
+    onSelect: (ids) => onNodesChange(overviewSelectionChanges(ids)),
+    onMove: (ids, delta, event) => {
+      const graph = nodesRef.current;
+      const positions = overviewMoveChanges(graph, ids, delta);
+      if (!positions.length) return;
+      const moved = graph.filter((node) => !node.hidden && ids.has(node.id));
+      const selection = moved.some((node) => node.selected) ? [] : overviewSelectionChanges(ids);
+      onNodesChange([...positions, ...selection]);
+      groupDragStop(event, moved[0], moved);
+    },
+  });
+  const onOverviewClick = (event: React.MouseEvent) => {
+    if (overviewGesture.ignoreClick()) {
+      event.stopPropagation();
+      return;
+    }
+    if (!editable || !overviewScene || !(event.target as Element).closest(".react-flow__pane"))
+      return;
+    const item = hitOverviewItem(
+      overviewScene,
+      overviewWorldPoint({ x: event.clientX, y: event.clientY }),
+    );
+    if (!item) return;
+    event.stopPropagation();
+    const toggle = event.shiftKey || event.metaKey || event.ctrlKey;
+    const selection = new Set(
+      toggle ? nodesRef.current.filter((node) => node.selected).map((node) => node.id) : [],
+    );
+    if (toggle && selection.has(item.id)) selection.delete(item.id);
+    else selection.add(item.id);
+    onNodesChange(overviewSelectionChanges(selection));
+  };
+  const onOverviewDoubleClick = (event: React.MouseEvent) => {
+    if (overviewGesture.ignoreClick()) return;
+    if (!(event.target as Element).closest(".react-flow__pane")) return;
+    const card = pickOverviewCard(event);
+    if (!card) return;
+    const { width, height } = flowStore.getState();
+    if (width > 0 && height > 0)
+      void setViewport(getViewportForBounds(card, width, height, 0.68, 1, 0.25), {
+        duration: 320,
+      });
+  };
   const [preview, setPreview] = useState<LightboxTarget | null>(null);
   const previewOpen = preview !== null;
   const liveItems = useMemo(
@@ -985,8 +1095,6 @@ const EditableCanvasEditor = memo(function EditableCanvasEditor({
     setEdges,
     defaultModels,
   });
-
-  const isPanning = activeTool === "pan";
 
   // 文件框常驻在画布里：菜单点完就关，藏在菜单里的 input 会跟着没
   const uploadInputRef = useRef<HTMLInputElement>(null);
@@ -1310,12 +1418,35 @@ const EditableCanvasEditor = memo(function EditableCanvasEditor({
                                   onDragOver={onFileDragOver}
                                   onDragLeave={onFileDragLeave}
                                   onDrop={onFileDrop}
-                                  onPointerDownCapture={overlayGate.onPointerDownCapture}
+                                  onPointerDownCapture={(event) => {
+                                    overlayGate.onPointerDownCapture();
+                                    overviewGesture.start(event);
+                                  }}
+                                  onPointerMoveCapture={
+                                    overviewActive ? overviewGesture.move : undefined
+                                  }
+                                  onPointerUpCapture={(event) =>
+                                    overviewGesture.finish(event, true)
+                                  }
+                                  onPointerCancelCapture={(event) =>
+                                    overviewGesture.finish(event, false)
+                                  }
+                                  onLostPointerCapture={(event) =>
+                                    overviewGesture.finish(event, false)
+                                  }
+                                  onPointerLeave={overviewGesture.leave}
+                                  onMouseDownCapture={(event) => {
+                                    if (overviewGesture.pending()) event.stopPropagation();
+                                  }}
+                                  onClickCapture={
+                                    overviewActive && !isPanning ? onOverviewClick : undefined
+                                  }
                                 >
                                   <CanvasFlowSurface
                                     minimap={minimap}
                                     onMiniMapInteraction={view?.onLocalViewChange}
-                                    edges={edges}
+                                    minZoom={overview.minZoom}
+                                    edges={visibleEdges}
                                     onlyRenderVisibleElements={
                                       graphAdapter.virtualizeLargeGraph && nodes.length >= 200
                                     }
@@ -1369,18 +1500,27 @@ const EditableCanvasEditor = memo(function EditableCanvasEditor({
                                     onConnectEnd={editable ? onConnectEnd : undefined}
                                     // 抓手模式下双击也只是拖画布的一部分，别在松手后冒出添加菜单
                                     onMouseDown={
-                                      isPanning || !editable ? undefined : onPaneMouseDown
+                                      overviewActive || isPanning || !editable
+                                        ? undefined
+                                        : onPaneMouseDown
                                     }
                                     onDoubleClick={
-                                      isPanning || !editable ? undefined : onDoubleClick
+                                      overviewActive
+                                        ? onOverviewDoubleClick
+                                        : isPanning || !editable
+                                          ? undefined
+                                          : onDoubleClick
                                     }
                                     onNodeDoubleClick={isPanning ? undefined : onNodeDoubleClick}
                                     // 只读预览里没有能删的东西，Delete / Backspace 直接不接管
                                     deleteKeyCode={!editable ? null : undefined}
                                     // 箭头：左键框选，画布只让中键拖；抓手：左键即拖画布，节点不可拖。
                                     // 只读预览没有框选，左键直接拖画布，看长图更顺手
-                                    panOnDrag={!editable || isPanning ? true : [1]}
-                                    selectionOnDrag={!isPanning && editable}
+                                    panOnDrag={
+                                      overviewActive || !editable || isPanning ? true : [1]
+                                    }
+                                    selectionOnDrag={!overviewActive && !isPanning && editable}
+                                    selectionKeyCode={overviewActive ? null : undefined}
                                     // 框选相交即选中，不要求完整包住
                                     selectionMode={SelectionMode.Partial}
                                     // 抓手是纯粹的画布模式：节点不能拖、不能选，也拉不出连线；只读同理
@@ -1397,6 +1537,19 @@ const EditableCanvasEditor = memo(function EditableCanvasEditor({
                                       />
                                     )}
                                   </CanvasFlowSurface>
+                                  {overview.mount && overviewBackend && overviewScene && (
+                                    <Suspense>
+                                      <GpuLayer
+                                        key={overviewBackend}
+                                        backend={overviewBackend}
+                                        scene={overviewScene}
+                                        active={overview.requested}
+                                        gestures={overviewGesture.store}
+                                        onReady={overview.onReady}
+                                        onError={overview.onError}
+                                      />
+                                    </Suspense>
+                                  )}
 
                                   {!isPanning && pending && menu && (
                                     <PendingConnectionLine
