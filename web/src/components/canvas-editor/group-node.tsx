@@ -174,7 +174,7 @@ export const GroupNodeView = memo(function GroupNodeView({
         data-colored={data.color ? "" : undefined}
         data-agent-mark={mark}
         className={cn(
-          "bg-foreground/8 border-foreground/20 size-full cursor-grab rounded-3xl border border-dashed",
+          "bg-foreground/8 border-foreground/20 size-full rounded-3xl border border-dashed",
           "transition-[background-color,border-color,box-shadow] duration-150",
           "data-colored:border-[color-mix(in_oklch,var(--hue)_40%,transparent)] data-colored:bg-[color-mix(in_oklch,var(--hue)_16%,transparent)]",
           "data-selected:border-node-ring data-selected:data-colored:border-node-ring",

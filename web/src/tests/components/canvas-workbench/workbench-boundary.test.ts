@@ -130,7 +130,7 @@ test("第 12 节：三个画布入口与短剧资产复用 CanvasEditor", () => 
   }
   expect(
     readFileSync(new URL("components/canvas-editor/canvas-editor.tsx", source), "utf8"),
-  ).toMatch(/<SharedCanvasScene graph=\{graph\}/);
+  ).toMatch(/<SharedCanvasScene\s+graph=\{graph\}/);
 });
 
 test("快捷键面板权限由工作台统一派生", () => {

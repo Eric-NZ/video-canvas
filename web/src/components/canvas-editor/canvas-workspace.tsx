@@ -1,5 +1,4 @@
 import { MiniMap, ReactFlow, type ReactFlowProps } from "@xyflow/react";
-import "@xyflow/react/dist/style.css";
 import { useMemo, type ComponentProps, type ReactNode } from "react";
 
 import { CanvasBackgroundLayer } from "@/components/canvas/canvas-background";
@@ -14,7 +13,9 @@ import { useSettingsStore } from "@/store";
 import type { CanvasEdge, CanvasNode, FlowNode } from "@/types";
 
 import { CutEditorProvider } from "./cut-editor";
-import { CANVAS_MIN_ZOOM, canvasEdgeTypes, canvasNodeTypes } from "./renderers";
+import { CanvasZoomRuler } from "./canvas-zoom-ruler";
+import { canvasEdgeTypes, canvasNodeTypes } from "./renderers";
+import { CANVAS_MIN_ZOOM } from "./viewport";
 
 export function CanvasWorkspace({
   containerClassName,
@@ -50,11 +51,14 @@ export function CanvasWorkspace({
 
 export function CanvasFlowSurface({
   minimap,
+  overviewActive,
   onMiniMapInteraction,
   children,
   ...props
 }: ReactFlowProps<FlowNode, CanvasEdge> & {
   minimap: boolean;
+  /** 显示 GPU 图层时，近景元素可以留在 DOM 中待用。 */
+  overviewActive?: boolean;
   onMiniMapInteraction?: () => void;
 }) {
   const background = useSettingsStore((state) => state.background);
@@ -62,17 +66,19 @@ export function CanvasFlowSurface({
   return (
     <ReactFlow
       {...props}
+      data-gpu-overview={overviewActive || undefined}
       proOptions={{ hideAttribution: true }}
       nodeTypes={canvasNodeTypes}
       edgeTypes={canvasEdgeTypes}
       defaultEdgeOptions={ANIMATED_EDGE_OPTIONS}
-      minZoom={CANVAS_MIN_ZOOM}
+      minZoom={props.minZoom ?? CANVAS_MIN_ZOOM}
       panOnScroll={!wheelZoom}
       zoomOnScroll={wheelZoom}
       zoomActivationKeyCode={wheelZoom ? null : ["Control", "Meta"]}
       zoomOnDoubleClick={false}
     >
       <CanvasBackgroundLayer background={background} />
+      <CanvasZoomRuler />
       {children}
       {minimap && (
         <div

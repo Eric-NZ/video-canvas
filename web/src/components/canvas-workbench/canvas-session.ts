@@ -1,5 +1,6 @@
 import { createContext, createElement, useContext, type ReactNode } from "react";
 import type { CanvasGraphAdapter } from "@/components/canvas-editor/graph-adapter";
+import { CanvasGenerationProvider } from "@/hooks/canvas-generation-adapter";
 import type { CanvasNodeData } from "@/types";
 import type { CanvasVersion } from "@/utils/canvas/collaboration-version";
 import type { SaveStatus } from "@/utils/canvas/save-status";
@@ -226,6 +227,8 @@ export type CanvasSession = {
 };
 
 const CanvasSessionContext = createContext<CanvasSession | null>(null);
+/** null 表示在工作台外，undefined 表示当前会话没有资产库适配器。 */
+const CanvasSessionLibraryContext = createContext<CanvasLibraryAdapter | null | undefined>(null);
 type CanvasSessionRegistration = (session: CanvasSession | null) => void;
 const CanvasSessionRegistrationContext = createContext<CanvasSessionRegistration>(() => {});
 
@@ -236,7 +239,18 @@ export function CanvasSessionProvider({
   value: CanvasSession;
   children: ReactNode;
 }) {
-  return createElement(CanvasSessionContext.Provider, { value }, children);
+  return createElement(
+    CanvasSessionContext.Provider,
+    { value },
+    createElement(
+      CanvasGenerationProvider,
+      {
+        adapter: value.generation,
+        allowed: !value.state.ended && hasCanvasCapability(value, "generate"),
+      },
+      createElement(CanvasSessionLibraryContext.Provider, { value: value.library }, children),
+    ),
+  );
 }
 
 export const CanvasSessionRegistrationProvider = CanvasSessionRegistrationContext.Provider;
@@ -253,6 +267,11 @@ export function useCanvasSession() {
 
 export function useOptionalCanvasSession() {
   return useContext(CanvasSessionContext);
+}
+
+export function useCanvasSessionLibrary(fallback: CanvasLibraryAdapter) {
+  const library = useContext(CanvasSessionLibraryContext);
+  return library === null ? fallback : library;
 }
 
 export function hasCanvasCapability(session: CanvasSession, capability: CanvasCapability) {

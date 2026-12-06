@@ -110,6 +110,7 @@ function CollaborativeWorkspace({
       <CanvasEditor
         canvas={snapshot.canvas}
         graphAdapter={graph}
+        gpuOverview
         view={view}
         recovery={null}
         menuItems={buildAddNodeItems}

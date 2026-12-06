@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
 import { ChromePill, ChromeZone } from "@/components/canvas/chrome/chrome";
-import type { CanvasEditorApi } from "@/components/canvas-editor/editor-api";
+import { useCanvasEditorNodes, type CanvasEditorApi } from "@/components/canvas-editor/editor-api";
 import { useCanvasViewShortcuts } from "@/components/canvas-editor/use-canvas-view-shortcuts";
 import { cn } from "@/lib/utils";
 
@@ -40,6 +40,11 @@ export type CanvasWorkbenchProps = {
   taskHistory?: Omit<CanvasTaskHistoryState, "adapter">;
   children?: ReactNode;
 };
+
+function EmptyCanvasState({ editor }: { editor: CanvasEditorApi }) {
+  const empty = useCanvasEditorNodes((nodes) => nodes.length === 0);
+  return empty ? <EmptyState onAdd={editor.addAtCenter} onUpload={editor.uploadAtCenter} /> : null;
+}
 
 export function CanvasWorkbench({
   minimap,
@@ -139,9 +144,7 @@ export function CanvasWorkbench({
           {utilityActions.length > 0 && <ChromePill>{utilityActions}</ChromePill>}
         </ChromeZone>
       </div>
-      {editor && canEdit && editor.nodes.length === 0 && (
-        <EmptyState onAdd={editor.addAtCenter} onUpload={editor.uploadAtCenter} />
-      )}
+      {editor && canEdit && <EmptyCanvasState editor={editor} />}
       {editor && canEdit && (
         <ChromeZone position="left-center">
           <BottomToolbar

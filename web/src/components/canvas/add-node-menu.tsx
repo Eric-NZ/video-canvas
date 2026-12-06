@@ -1,4 +1,4 @@
-import { Fragment, type ReactNode } from "react";
+import { Fragment, useEffect, useRef, type ReactNode } from "react";
 import type { XYPosition } from "@xyflow/react";
 
 import {
@@ -79,6 +79,18 @@ type AddNodeMenuProps = {
 
 /** 跟随鼠标位置弹出的「添加节点」菜单。 */
 export function AddNodeMenu({ position, label, items, onClose, onSelect }: AddNodeMenuProps) {
+  const popup = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!position) return;
+    /** 远景的画布手势可能会在捕获阶段接管指针，先判断是否点在菜单外。 */
+    function dismissOutside(event: PointerEvent) {
+      const element = popup.current;
+      if (element && !event.composedPath().includes(element)) onClose();
+    }
+    document.addEventListener("pointerdown", dismissOutside, true);
+    return () => document.removeEventListener("pointerdown", dismissOutside, true);
+  }, [onClose, position]);
+
   return (
     <DropdownMenu
       open={position !== null}
@@ -95,6 +107,7 @@ export function AddNodeMenu({ position, label, items, onClose, onSelect }: AddNo
         style={{ left: position?.x ?? 0, top: position?.y ?? 0 }}
       />
       <DropdownMenuContent
+        ref={popup}
         sticky
         collisionPadding={8}
         collisionAvoidance={ADD_NODE_COLLISION}

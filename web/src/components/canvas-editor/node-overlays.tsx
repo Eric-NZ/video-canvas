@@ -31,7 +31,7 @@ import { useOutpaintStore } from "@/store/outpaint";
 import { useStoryboardEditor } from "@/store/storyboard-editor";
 import { useTrimStore } from "@/store/trim";
 import type { CanvasNodeData } from "@/types";
-import { useOptionalCanvasSession } from "@/components/canvas-workbench/canvas-session";
+import { useCanvasSessionLibrary } from "@/components/canvas-workbench/canvas-session";
 import { personalCanvasLibrary } from "@/hooks/canvas-library-adapter";
 import { downloadMedia, downloadName } from "@/utils/canvas/download";
 import { canReplaceImage } from "@/utils/canvas/fill-upload";
@@ -94,8 +94,7 @@ export function NodeOverlays({
   children?: (width: number) => ReactNode;
 }) {
   const previewNode = useNodePreview();
-  const session = useOptionalCanvasSession();
-  const library = session ? session.library : personalCanvasLibrary;
+  const library = useCanvasSessionLibrary(personalCanvasLibrary);
   const { toolbarExtra, toolbarVisible, readOnly } = useNodeExtensions();
   const { width, shift } = usePanelPlacement(id);
   const paneBusy = usePaneBusy();

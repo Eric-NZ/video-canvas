@@ -1,4 +1,4 @@
-import { useState, type ReactNode, type ComponentProps } from "react";
+import { useCallback, useState, type ReactNode, type ComponentProps } from "react";
 import { SettingsDialog } from "@/components/setting";
 import { TransferProgressDialog } from "@/components/canvas/transfer-progress-dialog";
 
@@ -17,7 +17,7 @@ export function useCanvasTaskHistory(adapter: CanvasTasksAdapter) {
   const [open, onOpenChange] = useState(false);
   return {
     taskHistory: { open, onOpenChange, adapter },
-    openTaskHistory: () => onOpenChange(true),
+    openTaskHistory: useCallback(() => onOpenChange(true), []),
   };
 }
 

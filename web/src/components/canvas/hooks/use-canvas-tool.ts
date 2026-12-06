@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 /** 画布光标工具：箭头用于选中/框选，抓手用于拖动画布 */
 export type CanvasTool = "select" | "pan";
@@ -15,7 +15,7 @@ function isTypingTarget(target: EventTarget | null) {
 /**
  * 管理画布的光标工具。
  *
- * - `tool` 是控制条上点选的长期工具；
+ * - `tool` 是当前画布的常驻工具，跨缩放档位保留；
  * - 按住空格临时切到抓手，松开还原，得到的即时结果是 `activeTool`；
  * - 空格在拖动过程中松开时，延到鼠标抬起再还原，避免拖到一半被打断；
  * - 焦点在输入框里时空格照常打字，抓手让位给正在写的提示词。
@@ -86,12 +86,8 @@ export function useCanvasTool() {
     };
   }, []);
 
-  const toggleTool = useCallback(() => {
-    setTool((current) => (current === "select" ? "pan" : "select"));
-  }, []);
-
   /** 叠加空格临时态后当前真正生效的工具 */
   const activeTool: CanvasTool = spaceHeld ? "pan" : tool;
 
-  return { tool, activeTool, toggleTool, setTool };
+  return { tool, activeTool, setTool };
 }

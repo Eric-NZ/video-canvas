@@ -36,11 +36,15 @@ export const Flow = memo(function Flow({
   saveRef?: Ref<() => Promise<boolean>>;
   onConflict: (canvas: CanvasDetailDto) => void;
 }) {
-  const graphAdapter = usePersonalGraphAdapter(canvas, readOnly ?? false);
+  const graphAdapter = {
+    ...usePersonalGraphAdapter(canvas, readOnly ?? false),
+    virtualizeLargeGraph: true,
+  };
   const shortcuts = useEditableCanvasShortcuts();
   return (
     <CanvasEditor
       canvas={canvas}
+      gpuOverview
       recovery={recovery}
       onConflict={onConflict}
       graphAdapter={graphAdapter}

@@ -1,6 +1,10 @@
 import { useEffect, useRef } from "react";
 import { FileText } from "lucide-react";
-import { useCanvasEditor, type CanvasEditorCommands } from "@/components/canvas-editor/editor-api";
+import {
+  useCanvasEditor,
+  useCanvasEditorNodes,
+  type CanvasEditorCommands,
+} from "@/components/canvas-editor/editor-api";
 import { useSharedWorkspace } from "@/hooks/use-shared-workspace";
 import { boundScriptDocument } from "@/utils/drama/script-document";
 import type { CanvasNode } from "@/types";
@@ -11,23 +15,26 @@ import { CanvasTools } from "./assets-overlay";
 const newNode = (node: CanvasNode) => withNewDrama(node, null);
 
 function FocusDocument({ doc, ep }: { doc: ScriptDoc | null; ep: number }) {
-  const { nodes, focusNode } = useCanvasEditor();
-  const target = nodes.find((n) => {
-    if (n.type === "group") return false;
-    const binding = boundScriptDocument(n.id, n.data);
-    return (
-      binding?.doc === (doc ?? "episode") &&
-      (doc !== null || (binding.episode === ep && !binding.scene))
-    );
-  });
+  const { focusNode } = useCanvasEditor();
+  const targetId = useCanvasEditorNodes(
+    (nodes) =>
+      nodes.find((n) => {
+        if (n.type === "group") return false;
+        const binding = boundScriptDocument(n.id, n.data);
+        return (
+          binding?.doc === (doc ?? "episode") &&
+          (doc !== null || (binding.episode === ep && !binding.scene))
+        );
+      })?.id,
+  );
   const focused = useRef<string | null>(null);
   useEffect(() => {
-    if (!target || focused.current === target.id) return;
+    if (!targetId || focused.current === targetId) return;
     const frame = requestAnimationFrame(() => {
-      if (focusNode(target.id)) focused.current = target.id;
+      if (focusNode(targetId)) focused.current = targetId;
     });
     return () => cancelAnimationFrame(frame);
-  }, [target, focusNode]);
+  }, [targetId, focusNode]);
   const shared = useSharedWorkspace();
   return <>{!shared && <CanvasTools />}</>;
 }

@@ -1,5 +1,5 @@
 import type { Capabilities } from "@/api/model/type";
-import type { NodeMediaType } from "@/types";
+import type { CanvasNode, NodeMediaType } from "@/types";
 import { effectiveValue, paramEntries, type ParamEntry } from "@/utils/tasks/capabilities";
 
 /** 还不知道画幅时节点用的宽高比：16:9 */
@@ -10,6 +10,22 @@ export const AUDIO_NODE_ASPECT = 1;
 
 /** 节点框的短边（像素）：任何画幅的短边都一样，16:9 的高、1:1 的边长都是它 */
 export const NODE_FRAME_SHORT_SIDE = 324;
+
+/** 可在节点 DOM 尚未测量时，从画幅推导画布坐标中的卡片尺寸。 */
+export function canvasNodeSize(node: CanvasNode) {
+  const width = node.measured?.width || node.width;
+  const height = node.measured?.height || node.height;
+  if (width && height) return { width, height };
+  const fallback = nodeFrameSize(
+    resolveNodeAspect({
+      measured: null,
+      declared: node.data.mediaAspect,
+      selected: sharedParamAspect(node.data),
+      mediaType: node.data.mediaType,
+    }),
+  );
+  return { width: width || fallback.width, height: height || fallback.height };
+}
 
 /** 不同模型给比例参数起的名字 */
 const RATIO_PARAM_NAMES = ["aspect_ratio", "ratio"] as const;

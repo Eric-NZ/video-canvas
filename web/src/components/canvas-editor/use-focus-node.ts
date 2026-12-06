@@ -50,7 +50,13 @@ export function useLocateNode() {
   return useCallback(
     (id: string) => {
       if (!getNode(id)) return false;
-      void fitView({ nodes: [{ id }], duration: 320, padding: 0.8, maxZoom: 1 });
+      void fitView({
+        nodes: [{ id }],
+        duration: 320,
+        padding: 0.8,
+        maxZoom: 1,
+        includeHiddenNodes: true,
+      });
       return true;
     },
     [fitView, getNode],
@@ -64,7 +70,13 @@ export function useFocusNode() {
     (id: string) => {
       if (!getNode(id)) return false;
       setNodes((nodes) => selectOnly(nodes, id));
-      void fitView({ nodes: [{ id }], duration: 320, padding: 0.8, maxZoom: 1 });
+      void fitView({
+        nodes: [{ id }],
+        duration: 320,
+        padding: 0.8,
+        maxZoom: 1,
+        includeHiddenNodes: true,
+      });
       return true;
     },
     [fitView, getNode, setNodes],
@@ -78,7 +90,7 @@ export function useFitNodes() {
     (ids: readonly string[]) => {
       const nodes = ids.filter((id) => getNode(id)).map((id) => ({ id }));
       if (nodes.length === 0) return false;
-      void fitView({ nodes, duration: 320, padding: 0.3, maxZoom: 1 });
+      void fitView({ nodes, duration: 320, padding: 0.3, maxZoom: 1, includeHiddenNodes: true });
       return true;
     },
     [fitView, getNode],

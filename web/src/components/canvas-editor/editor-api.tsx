@@ -1,6 +1,8 @@
 import type { CanvasVersion } from "@/utils/canvas/collaboration-version";
 
-import { createContext, useContext } from "react";
+import { createContext, useContext, useLayoutEffect, useState, type ReactNode } from "react";
+import { useStore } from "zustand";
+import { createStore, type StoreApi } from "zustand/vanilla";
 
 import type { CanvasTool } from "@/components/canvas";
 import type { SaveStatus } from "@/utils/canvas/save-status";
@@ -30,7 +32,7 @@ export type CanvasEditorCommands = {
 
 /**
  * 编辑器的状态和动作，给 overlay / aside 插槽里的外壳组件用（顶栏、底栏、列表视图……）。
- * 状态部分（nodes、saveStatus、title、history 等）随画布变化重新渲染，需要少渲染的组件用 commands.getNodes() 自己读。
+ * 节点数据通过 useCanvasEditorNodes 单独订阅，事件处理也可以用 getNodes() 读取。
  */
 export type CanvasEditorApi = CanvasEditorCommands & {
   canvasId: string;
@@ -49,8 +51,6 @@ export type CanvasEditorApi = CanvasEditorCommands & {
   getVersion: () => CanvasVersion;
   /** 立刻保存；返回是否保存成功 */
   saveNow: () => Promise<boolean>;
-  /** 当前的全部节点（含组）；拖动时每帧都是新数组 */
-  nodes: FlowNode[];
   tool: CanvasTool;
   setTool: (tool: CanvasTool) => void;
   history: CanvasHistory;
@@ -76,4 +76,40 @@ export function useCanvasEditor(): CanvasEditorApi {
   const api = useContext(CanvasEditorApiContext);
   if (!api) throw new Error("useCanvasEditor 必须在 CanvasEditor 内部使用");
   return api;
+}
+
+const CanvasEditorNodesContext = createContext<StoreApi<FlowNode[]> | null>(null);
+
+/** 发布编辑器已提交的节点快照，订阅者可以只取需要的派生值。 */
+export function CanvasEditorProviders({
+  api,
+  nodes,
+  children,
+}: {
+  api: CanvasEditorApi;
+  nodes: FlowNode[];
+  children: ReactNode;
+}) {
+  const [store] = useState(() => createStore<FlowNode[]>(() => nodes));
+  useLayoutEffect(() => {
+    store.setState(nodes, true);
+  }, [nodes, store]);
+  return (
+    <CanvasEditorApiProvider value={api}>
+      <CanvasEditorNodesContext.Provider value={store}>
+        {children}
+      </CanvasEditorNodesContext.Provider>
+    </CanvasEditorApiProvider>
+  );
+}
+
+const allNodes = (nodes: FlowNode[]) => nodes;
+
+/** 订阅编辑器节点（含组），可用选择器只订阅所需字段。 */
+export function useCanvasEditorNodes(): FlowNode[];
+export function useCanvasEditorNodes<T>(selector: (nodes: FlowNode[]) => T): T;
+export function useCanvasEditorNodes<T>(selector?: (nodes: FlowNode[]) => T): T | FlowNode[] {
+  const store = useContext(CanvasEditorNodesContext);
+  if (!store) throw new Error("useCanvasEditorNodes 必须在 CanvasEditor 内部使用");
+  return useStore<StoreApi<FlowNode[]>, T | FlowNode[]>(store, selector ?? allNodes);
 }

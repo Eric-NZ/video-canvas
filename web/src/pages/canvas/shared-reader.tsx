@@ -61,6 +61,7 @@ function CanvasReader({ id }: { id: string }) {
         <CanvasSessionProvider value={session}>
           <CanvasEditor
             graphAdapter={session.graph}
+            gpuOverview={viewer.live && !!session.state.epoch}
             projectionOverlay={(minimap, setMinimap) => (
               <SharedCanvasWorkbench
                 session={session}

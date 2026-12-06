@@ -4,15 +4,15 @@ import { cutButtonScale, nearestRatio, shouldShowCutButton } from "@/utils/canva
 
 describe("shouldShowCutButton：断开按钮只在单条选中连线上显示", () => {
   test("当前连线是唯一选中连线时显示", () => {
-    expect(shouldShowCutButton(true, 1)).toBe(true);
+    expect(shouldShowCutButton(true, false)).toBe(true);
   });
 
   test("多选连线时隐藏所有断开按钮", () => {
-    expect(shouldShowCutButton(true, 2)).toBe(false);
+    expect(shouldShowCutButton(true, true)).toBe(false);
   });
 
   test("当前连线未选中时不显示", () => {
-    expect(shouldShowCutButton(false, 1)).toBe(false);
+    expect(shouldShowCutButton(false, false)).toBe(false);
   });
 });
 

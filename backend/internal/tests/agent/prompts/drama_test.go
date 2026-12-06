@@ -1,6 +1,7 @@
 package prompts_test
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 
@@ -8,10 +9,10 @@ import (
 )
 
 func TestSystem_DramaAppendsRulesOnlyForDrama(t *testing.T) {
-	if prompts.Version != 29 {
-		t.Fatalf("短剧提示词版本=%d", prompts.Version)
-	}
 	base := strings.TrimRight(prompts.System("all"), "\n")
+	if !strings.HasPrefix(base, fmt.Sprintf("<!-- 画布 Agent 系统提示词 版本 %d -->", prompts.Version)) {
+		t.Errorf("提示词头部版本应与代码版本 %d 一致", prompts.Version)
+	}
 	drama := prompts.System("drama")
 	if !strings.HasPrefix(drama, base+"\n\n") {
 		t.Fatal("短剧必须追加原提示词")

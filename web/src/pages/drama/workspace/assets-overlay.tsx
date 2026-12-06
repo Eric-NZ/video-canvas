@@ -7,7 +7,7 @@ import { Hand, Search, Upload } from "lucide-react";
 import { toast } from "sonner";
 
 import { ChromePill, ChromeZone } from "@/components/canvas/chrome/chrome";
-import { useCanvasEditor } from "@/components/canvas-editor/editor-api";
+import { useCanvasEditor, useCanvasEditorNodes } from "@/components/canvas-editor/editor-api";
 import {
   setModelById,
   submitNodeById,
@@ -670,14 +670,15 @@ function CanvasChrome({ items }: { items: AssetItem[] }) {
 
 /**
  * 短剧资产区放进编辑器 overlay 插槽的内容：列表视图盖在画布上，画布视图摆画布外壳。
- * 列表和画布读的是同一份节点数据（editor.nodes），不另存；切到列表时取消画布里的选中，免得 Delete 误删节点。
+ * 列表和画布读的是同一份节点快照，不另存；切到列表时取消画布里的选中，免得 Delete 误删节点。
  */
 export const AssetsOverlay = memo(function AssetsOverlay() {
   const ui = useAssetsUi();
   const editor = useCanvasEditor();
   const { drama, jobs } = useWorkspace();
   const analyzing = writingAssetPrompts(jobs);
-  const items = useMemo(() => toAssetItems(editor.nodes, { analyzing }), [analyzing, editor.nodes]);
+  const nodes = useCanvasEditorNodes();
+  const items = useMemo(() => toAssetItems(nodes, { analyzing }), [analyzing, nodes]);
   useApplyModelSwitch(drama.id, items);
 
   const { clearSelection } = editor;
