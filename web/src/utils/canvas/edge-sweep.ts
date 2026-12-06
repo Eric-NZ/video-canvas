@@ -18,5 +18,9 @@ export const isEdgeHighlighted = ({
  * 决定连线上的流光要不要出现：静止时画布只留底线，和选中的东西有关系时才亮起来；
  * 下游正在生成时也亮，提示这根线正在喂数据。
  */
-export const shouldShowSweep = ({ running, ...selection }: EdgeSelection & { running: boolean }) =>
-  isEdgeHighlighted(selection) || running;
+export const shouldShowSweep = ({
+  running,
+  dragging = false,
+  ...selection
+}: EdgeSelection & { running: boolean; dragging?: boolean }) =>
+  !dragging && (isEdgeHighlighted(selection) || running);

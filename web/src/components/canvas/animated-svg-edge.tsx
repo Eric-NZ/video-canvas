@@ -1,4 +1,4 @@
-import React, { useRef, useState } from "react";
+import React, { useState } from "react";
 import type { Edge, EdgeProps, Position } from "@xyflow/react";
 import {
   BaseEdge,
@@ -97,7 +97,6 @@ export function AnimatedSvgEdge({
 }: EdgeProps<AnimatedSvgEdge>) {
   const { deleteElements, screenToFlowPosition } = useReactFlow();
   // 剪刀贴在线上的位置，用 0-1 的路径比例记：在线上按下鼠标时定，节点被拖动后它还在线上；没点过就在中点
-  const probe = useRef<SVGPathElement>(null);
   const [cutRatio, setCutRatio] = useState(0.5);
   // 下游在生成：光带换成运行色并加速，一眼看出这根线正在喂数据
   const running = useStore(
@@ -107,13 +106,16 @@ export function AnimatedSvgEdge({
   // 两端节点有一个被选中，这根线就算「相关」：换品牌色，流光跟着亮
   const sourceSelected = useStore((state) => !!state.nodeLookup.get(source)?.selected);
   const targetSelected = useStore((state) => !!state.nodeLookup.get(target)?.selected);
-  const selectedEdgeCount = useStore((state) => state.edges.filter((edge) => edge.selected).length);
+  const dragging = useStore(
+    (state) => !!(state.nodeLookup.get(source)?.dragging || state.nodeLookup.get(target)?.dragging),
+  );
+  const hasOtherSelectedEdge = useStore((state) => {
+    if (!state.edgeLookup.get(id)?.selected) return false;
+    return state.edges.some((edge) => edge.id !== id && edge.selected);
+  });
   const selection = { edgeSelected: !!selected, sourceSelected, targetSelected };
   const highlighted = isEdgeHighlighted(selection);
-  const showSweep = shouldShowSweep({ ...selection, running });
-
-  // data 为空对象时（比如边没带 data 就被创建）回退到默认形状，避免取不到组件
-  const Shape = data.shape === "sweep" ? null : (shapes[data.shape] ?? shapes.circle);
+  const showSweep = shouldShowSweep({ ...selection, running, dragging });
 
   const [path, labelX, labelY] = getPath({
     type: data.path ?? "bezier",
@@ -125,16 +127,27 @@ export function AnimatedSvgEdge({
     targetPosition,
   });
 
-  const animateMotionProps = getAnimateMotionProps({
-    duration: data.duration,
-    direction: data.direction ?? "forward",
-    repeat: data.repeat ?? "indefinite",
-    path,
-  });
+  /** 端点跟随拖动时，普通连线只需要更新一条路径。 */
+  if (dragging && !label) {
+    return (
+      <path
+        id={id}
+        d={path}
+        fill="none"
+        className={cn("react-flow__edge-path", highlighted && "edge-highlighted")}
+        style={style}
+        markerStart={markerStart}
+        markerEnd={markerEnd}
+      />
+    );
+  }
+
+  // data 为空对象时（比如边没带 data 就被创建）回退到默认形状，避免取不到组件
+  const Shape = !dragging && data.shape !== "sweep" ? (shapes[data.shape] ?? shapes.circle) : null;
 
   // 在这条线上按下：把按下的点投影到线上，选中后剪刀就出现在鼠标点的位置
-  const rememberClick = (event: React.PointerEvent) => {
-    const el = probe.current;
+  const rememberClick = (event: React.PointerEvent<SVGGElement>) => {
+    const el = event.currentTarget.querySelector<SVGPathElement>(".react-flow__edge-path");
     if (!el) return;
     const total = el.getTotalLength();
     const at = screenToFlowPosition({ x: event.clientX, y: event.clientY });
@@ -143,8 +156,6 @@ export function AnimatedSvgEdge({
 
   return (
     <>
-      {/* 只用来量路径长度和取点，不画也不吃指针 */}
-      <path ref={probe} d={path} fill="none" stroke="none" pointerEvents="none" />
       <g onPointerDown={rememberClick}>
         <BaseEdge
           id={id}
@@ -165,7 +176,14 @@ export function AnimatedSvgEdge({
         />
       </g>
       {Shape ? (
-        <Shape animateMotionProps={animateMotionProps} />
+        <Shape
+          animateMotionProps={getAnimateMotionProps({
+            duration: data.duration,
+            direction: data.direction ?? "forward",
+            repeat: data.repeat ?? "indefinite",
+            path,
+          })}
+        />
       ) : (
         showSweep && (
           <SweepLight
@@ -178,7 +196,7 @@ export function AnimatedSvgEdge({
           />
         )
       )}
-      {shouldShowCutButton(!!selected, selectedEdgeCount) && (
+      {!dragging && shouldShowCutButton(!!selected, hasOtherSelectedEdge) && (
         <CutButton path={path} ratio={cutRatio} onCut={() => deleteElements({ edges: [{ id }] })} />
       )}
     </>
@@ -241,7 +259,7 @@ const SWEEP_DURATION = { idle: 2.6, running: 1.1 };
 /**
  * 光带流光（设计稿原型「光带」）：一段两头渐隐的亮带沿连线从上游扫到下游。
  * 做法是给连线叠一层渐变描边，渐变方向取上下游连线方向，
- * 再用 animateTransform 把整个渐变从起点外平移到终点外；不移动任何形状，节点挪动时也不会跳帧。
+ * 再用 animateTransform 把整个渐变从起点外平移到终点外。端点被拖动时暂停流光。
  * 只在选中连线或它两端的节点、或下游生成中时出现（见 shouldShowSweep），静止的画布上只有底线。
  * 系统开了「减少动态效果」时只留静止的底线，不画光带。
  */

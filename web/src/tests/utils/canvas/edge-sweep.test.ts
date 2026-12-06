@@ -29,6 +29,12 @@ describe("shouldShowSweep：连线流光只在选中相关元素时出现", () =
   test("下游正在生成时，即使没选中也显示，提示这根线在喂数据", () => {
     expect(shouldShowSweep({ ...idle, running: true })).toBe(true);
   });
+
+  test("拖动端点时暂停流光，松手后恢复亮起", () => {
+    const moving = { ...idle, targetSelected: true, running: true, dragging: true };
+    expect(shouldShowSweep(moving)).toBe(false);
+    expect(shouldShowSweep({ ...moving, dragging: false })).toBe(true);
+  });
 });
 
 describe("isEdgeHighlighted：选中相关元素时连线换成品牌色", () => {
