@@ -144,7 +144,11 @@ import {
   restoreOverviewHidden,
   type GpuBackend,
 } from "./gpu/overview-scene";
-import { overviewDragIds, overviewMoveChanges } from "./gpu/overview-gesture";
+import {
+  overviewDragIds,
+  overviewMoveChanges,
+  type OverviewMoveOrigin,
+} from "./gpu/overview-gesture";
 import { useGpuOverview } from "./gpu/use-overview";
 import { useOverviewGesture } from "./gpu/use-overview-gesture";
 import { OverlayGateProvider, useOverlayGate } from "./overlay-gate";
@@ -309,6 +313,8 @@ type CanvasProjectionProps = {
   graphAdapter: CanvasGraphAdapter;
   /** 只读场景中的工作台布局。 */
   projectionOverlay: SharedSceneProps["overlay"];
+  /** 协作查看页使用的远景后端。 */
+  overviewBackend?: GpuBackend;
 };
 
 /**
@@ -325,7 +331,15 @@ export const CanvasEditor = memo(function CanvasEditor(
 ) {
   if ("projectionOverlay" in props) {
     const graph = props.graphAdapter.read();
-    return graph && <SharedCanvasScene graph={graph} overlay={props.projectionOverlay} />;
+    return (
+      graph && (
+        <SharedCanvasScene
+          graph={graph}
+          overlay={props.projectionOverlay}
+          overviewBackend={props.overviewBackend}
+        />
+      )
+    );
   }
   return <EditableCanvasEditor {...props} />;
 });
@@ -434,6 +448,7 @@ const EditableCanvasEditor = memo(function EditableCanvasEditor({
   const renderedNodes = useRef(nodes);
   const renderedEdges = useRef(edges);
   const collaborationGestures = useRef(new Map<string, CollaborationGesture>());
+  const overviewOrigins = useRef<ReadonlyMap<string, OverviewMoveOrigin> | undefined>(undefined);
   const readCollaborationGraph = useCallback(() => {
     const graph = getGraph();
     if (!graph || !collaborationGestures.current.size) return graph;
@@ -498,7 +513,10 @@ const EditableCanvasEditor = memo(function EditableCanvasEditor({
       for (const id of dragPositions.current.keys()) {
         if (nextNodes.some((node) => node.id === id)) continue;
         dragPositions.current.delete(id);
-        collaborationGestures.current.delete(id);
+      }
+      for (const id of collaborationGestures.current.keys()) {
+        if (!confirmedIds.has(id) && !nextNodes.some((node) => node.id === id))
+          collaborationGestures.current.delete(id);
       }
       const currentEdges = edgesRef.current;
       const nextEdges = projectCollaborationEdges(
@@ -949,12 +967,39 @@ const EditableCanvasEditor = memo(function EditableCanvasEditor({
     scene: overviewScene,
     toWorld: overviewWorldPoint,
     getDragIds: (id) => overviewDragIds(nodesRef.current, id),
+    onStartMove: collaborationVersion
+      ? (ids) => {
+          const revision = collaborationVersion();
+          const origins = new Map<string, OverviewMoveOrigin>();
+          const started = new Map<string, CollaborationGesture>();
+          for (const node of nodesRef.current) {
+            if (!ids.has(node.id)) continue;
+            const gesture = { revision, position: node.position, active: true };
+            origins.set(node.id, { position: node.position, parentId: node.parentId });
+            started.set(node.id, gesture);
+            collaborationGestures.current.set(node.id, gesture);
+          }
+          overviewOrigins.current = origins;
+          return () => {
+            if (overviewOrigins.current === origins) overviewOrigins.current = undefined;
+            for (const [id, gesture] of started) {
+              if (gesture.active && collaborationGestures.current.get(id) === gesture)
+                collaborationGestures.current.delete(id);
+            }
+          };
+        }
+      : undefined,
     onSelect: (ids) => onNodesChange(overviewSelectionChanges(ids)),
     onMove: (ids, delta, event) => {
       const graph = nodesRef.current;
-      const positions = overviewMoveChanges(graph, ids, delta);
+      const origins = overviewOrigins.current;
+      const activeIds = origins
+        ? new Set([...ids].filter((id) => collaborationGestures.current.get(id)?.active))
+        : ids;
+      const positions = overviewMoveChanges(graph, activeIds, delta, origins);
       if (!positions.length) return;
-      const moved = graph.filter((node) => !node.hidden && ids.has(node.id));
+      const movedIds = new Set(positions.map(({ id }) => id));
+      const moved = graph.filter((node) => movedIds.has(node.id));
       const selection = moved.some((node) => node.selected) ? [] : overviewSelectionChanges(ids);
       onNodesChange([...positions, ...selection]);
       groupDragStop(event, moved[0], moved);

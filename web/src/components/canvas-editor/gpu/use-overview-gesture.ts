@@ -17,6 +17,8 @@ type Press = {
   screen: XYPosition;
   origin: XYPosition;
   ids: ReadonlySet<string> | null;
+  anchors: Map<string, XYPosition>;
+  complete?: () => void;
   moved: boolean;
 };
 
@@ -27,6 +29,7 @@ export function useOverviewGesture({
   scene,
   toWorld,
   getDragIds,
+  onStartMove,
   onMove,
   onSelect,
 }: {
@@ -34,6 +37,7 @@ export function useOverviewGesture({
   scene?: OverviewScene;
   toWorld: (point: XYPosition) => XYPosition;
   getDragIds: (id: string) => ReadonlySet<string>;
+  onStartMove?: (ids: ReadonlySet<string>) => (() => void) | undefined;
   onMove: (ids: ReadonlySet<string>, delta: XYPosition, event: PointerEvent) => void;
   onSelect: (ids: ReadonlySet<string>) => void;
 }) {
@@ -49,6 +53,7 @@ export function useOverviewGesture({
       press.current = null;
       suppressClick.current = current.moved;
       store.setState(null, true);
+      current.complete?.();
       if (current.target.hasPointerCapture?.(current.pointerId))
         current.target.releasePointerCapture(current.pointerId);
     }
@@ -84,6 +89,7 @@ export function useOverviewGesture({
       screen,
       origin,
       ids: item ? getDragIds(item.id) : null,
+      anchors: new Map(),
       moved: false,
     };
   }
@@ -92,7 +98,7 @@ export function useOverviewGesture({
     const end = toWorld(screenPoint(event));
     const delta = { x: end.x - current.origin.x, y: end.y - current.origin.y };
     return current.ids
-      ? { type: "move", ids: current.ids, delta }
+      ? { type: "move", ids: current.ids, delta, anchors: current.anchors }
       : {
           type: "marquee",
           rect: {
@@ -111,6 +117,15 @@ export function useOverviewGesture({
       if (Math.hypot(event.clientX - current.screen.x, event.clientY - current.screen.y) < 4)
         return;
       current.moved = true;
+      const { ids } = current;
+      if (ids && scene) {
+        for (const item of [...scene.cards, ...scene.groups]) {
+          if (ids.has(item.id) || (item.parentId && ids.has(item.parentId))) {
+            current.anchors.set(item.id, { x: item.x, y: item.y });
+          }
+        }
+        current.complete = onStartMove?.(ids);
+      }
       event.currentTarget.setPointerCapture?.(event.pointerId);
     }
     event.preventDefault();
@@ -128,10 +143,14 @@ export function useOverviewGesture({
     store.setState(null, true);
     if (current.target.hasPointerCapture?.(event.pointerId))
       current.target.releasePointerCapture(event.pointerId);
-    if (!commit || !enabled) return;
-    const last = frame(current, event);
-    if (last.type === "move") onMove(last.ids, last.delta, event.nativeEvent);
-    else if (scene) onSelect(overviewMarqueeIds(scene, last.rect));
+    try {
+      if (!commit || !enabled) return;
+      const last = frame(current, event);
+      if (last.type === "move") onMove(last.ids, last.delta, event.nativeEvent);
+      else if (scene) onSelect(overviewMarqueeIds(scene, last.rect));
+    } finally {
+      current.complete?.();
+    }
   }
 
   return {

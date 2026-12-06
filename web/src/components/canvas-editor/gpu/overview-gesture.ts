@@ -4,8 +4,16 @@ import type { OverviewItem, OverviewRect, OverviewScene } from "./overview-scene
 
 /** GPU 绘制的暂存手势，不写入图谱或撤销历史。 */
 export type OverviewGesture =
-  | { type: "move"; ids: ReadonlySet<string>; delta: XYPosition }
+  | {
+      type: "move";
+      ids: ReadonlySet<string>;
+      delta: XYPosition;
+      anchors: ReadonlyMap<string, XYPosition>;
+    }
   | { type: "marquee"; rect: OverviewRect };
+
+/** 相对父组的位置和起拖时的父组。 */
+export type OverviewMoveOrigin = Pick<FlowNode, "position" | "parentId">;
 
 export function overviewDragIds(nodes: FlowNode[], pressedId: string) {
   const pressed = nodes.find((node) => node.id === pressedId);
@@ -25,20 +33,27 @@ export function overviewMoveChanges(
   nodes: FlowNode[],
   ids: ReadonlySet<string>,
   delta: XYPosition,
+  origins?: ReadonlyMap<string, OverviewMoveOrigin>,
 ): NodePositionChange[] {
   if (delta.x === 0 && delta.y === 0) return [];
-  return nodes.flatMap((node) =>
-    ids.has(node.id) && !node.hidden
-      ? [
-          {
-            id: node.id,
-            type: "position",
-            position: { x: node.position.x + delta.x, y: node.position.y + delta.y },
-            dragging: false,
-          } satisfies NodePositionChange,
-        ]
-      : [],
-  );
+  return nodes.flatMap((node) => {
+    const origin = origins?.get(node.id);
+    if (
+      !ids.has(node.id) ||
+      node.hidden ||
+      (origins && (!origin || origin.parentId !== node.parentId))
+    )
+      return [];
+    const position = origin?.position ?? node.position;
+    return [
+      {
+        id: node.id,
+        type: "position",
+        position: { x: position.x + delta.x, y: position.y + delta.y },
+        dragging: false,
+      } satisfies NodePositionChange,
+    ];
+  });
 }
 
 export function overviewMarqueeIds(scene: OverviewScene, rect: OverviewRect) {
@@ -58,7 +73,11 @@ export function overviewMarqueeIds(scene: OverviewScene, rect: OverviewRect) {
 }
 
 /** 静止的连线保留原几何，同动的连线和节点一起平移，只重画跨两层的线。 */
-export function splitOverviewScene(scene: OverviewScene, ids: ReadonlySet<string>) {
+export function splitOverviewScene(
+  scene: OverviewScene,
+  ids: ReadonlySet<string>,
+  anchors?: ReadonlyMap<string, XYPosition>,
+) {
   const isMoving = (item: OverviewItem) =>
     ids.has(item.id) || !!(item.parentId && ids.has(item.parentId));
   const still: OverviewScene = {
@@ -67,16 +86,24 @@ export function splitOverviewScene(scene: OverviewScene, ids: ReadonlySet<string
     lines: [],
   };
   const moving: OverviewScene = {
-    cards: scene.cards.filter(isMoving),
-    groups: scene.groups.filter(isMoving),
+    cards: scene.cards.filter(isMoving).map(anchor),
+    groups: scene.groups.filter(isMoving).map(anchor),
     lines: [],
   };
+  function anchor<T extends OverviewItem>(item: T): T {
+    const position = anchors?.get(item.id);
+    return position ? { ...item, ...position } : item;
+  }
   const crossing: { line: OverviewScene["lines"][number]; movingSource: boolean }[] = [];
   for (const line of scene.lines) {
     const movingSource = isMoving(line.source);
     const movingTarget = isMoving(line.target);
-    if (movingSource && movingTarget) moving.lines.push(line);
-    else if (movingSource || movingTarget) crossing.push({ line, movingSource });
+    const projected = {
+      source: movingSource ? anchor(line.source) : line.source,
+      target: movingTarget ? anchor(line.target) : line.target,
+    };
+    if (movingSource && movingTarget) moving.lines.push(projected);
+    else if (movingSource || movingTarget) crossing.push({ line: projected, movingSource });
     else still.lines.push(line);
   }
   return { still, moving, crossing };

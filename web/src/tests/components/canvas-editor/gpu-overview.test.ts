@@ -116,3 +116,20 @@ test("远景框选和多选拖动使用世界坐标，拖回起点时无需提�
   expect(overviewMoveChanges(nodes, ids, { x: 0, y: 0 })).toEqual([]);
   expect(overviewMoveChanges(nodes, ids, { x: 120, y: 0 })).toHaveLength(2);
 });
+
+test("远端先移动节点后，远景松手仍从本次手势的起点计算落点", () => {
+  const before = new Map([[card.id, { position: card.position, parentId: group.id }]]);
+  const ids = new Set([card.id]);
+  const remote = { ...card, position: { x: 700, y: 800 } };
+  expect(overviewMoveChanges([remote], ids, { x: 20, y: 30 }, before)[0]?.position).toEqual({
+    x: 80,
+    y: 100,
+  });
+  expect(overviewMoveChanges([], ids, { x: 20, y: 30 }, before)).toEqual([]);
+  expect(
+    overviewMoveChanges([{ ...remote, parentId: undefined }], ids, { x: 20, y: 30 }, before),
+  ).toEqual([]);
+  const scene = createOverviewScene([group, remote], []);
+  const anchored = splitOverviewScene(scene, ids, new Map([[card.id, { x: 1060, y: 570 }]]));
+  expect(anchored.moving.cards[0]).toMatchObject({ x: 1060, y: 570 });
+});

@@ -1,5 +1,5 @@
-import { useMemo, useState, type ReactNode } from "react";
-import { ReactFlowProvider } from "@xyflow/react";
+import { lazy, Suspense, useMemo, useState, type ReactNode } from "react";
+import { ReactFlowProvider, useReactFlow } from "@xyflow/react";
 
 import type { CanvasGraphDto } from "@/api/canvas/type";
 import { MediaLightbox, type LightboxTarget } from "@/components/canvas/media-lightbox";
@@ -13,8 +13,11 @@ import { CanvasFlowSurface, CanvasWorkspace } from "./canvas-workspace";
 import { NodeExtensionsProvider, type NodeExtensions } from "./extensions";
 import { TextNodeEditor, type TextNodeDraft } from "./text-node-editor";
 import { useLocateNode } from "./use-focus-node";
+import { hitOverviewCard, projectOverviewNodes, type GpuBackend } from "./gpu/overview-scene";
+import { useGpuOverview } from "./gpu/use-overview";
 
 const legacyMediaTargets = new Set(["image", "video", "audio", "character"]);
+const GpuLayer = lazy(() => import("./gpu/gpu-layer"));
 
 function sharedLayout(graph: CanvasGraphDto): ReturnType<typeof deserializeGraph> {
   const layout = deserializeGraph(graph);
@@ -38,6 +41,8 @@ export type SharedSceneProps = {
   graph: CanvasGraphDto;
   overlay: (minimap: boolean, setMinimap: (open: boolean) => void) => ReactNode;
   embedded?: boolean;
+  /** 协作查看页可启用只读 GPU 远景。 */
+  overviewBackend?: GpuBackend;
 };
 
 export function SharedCanvasScene(props: SharedSceneProps) {
@@ -48,8 +53,19 @@ export function SharedCanvasScene(props: SharedSceneProps) {
   );
 }
 
-function SharedSceneContent({ graph, overlay, embedded }: SharedSceneProps) {
+function SharedSceneContent({ graph, overlay, embedded, overviewBackend }: SharedSceneProps) {
   const layout = useMemo(() => sharedLayout(graph), [graph]);
+  const overview = useGpuOverview(overviewBackend, layout.nodes, layout.edges);
+  const { screenToFlowPosition } = useReactFlow();
+  const displayNodes = useMemo(
+    () => (overview.active ? projectOverviewNodes(layout.nodes) : layout.nodes),
+    [layout.nodes, overview.active],
+  );
+  const displayEdges = useMemo(
+    () =>
+      overview.active ? layout.edges.map((edge) => ({ ...edge, hidden: true })) : layout.edges,
+    [layout.edges, overview.active],
+  );
   const items = useMemo(() => collectPreviewItems(layout.nodes), [layout.nodes]);
   const [preview, setPreview] = useState<LightboxTarget | null>(null);
   const [textDraft, setTextDraft] = useState<TextNodeDraft | null>(null);
@@ -77,11 +93,29 @@ function SharedSceneContent({ graph, overlay, embedded }: SharedSceneProps) {
               <NodePreviewProvider value={openPreview}>
                 <CanvasFlowSurface
                   minimap={minimap}
-                  nodes={layout.nodes}
-                  edges={layout.edges}
+                  nodes={displayNodes}
+                  edges={displayEdges}
+                  minZoom={overview.minZoom}
+                  onlyRenderVisibleElements={!!overviewBackend && layout.nodes.length >= 200}
                   defaultViewport={layout.viewport}
                   fitView={embedded}
                   onNodeDoubleClick={(_event, node) => openPreview(node.id)}
+                  onDoubleClick={(event) => {
+                    if (
+                      !overview.active ||
+                      !overview.scene ||
+                      !(event.target as Element).closest(".react-flow__pane")
+                    )
+                      return;
+                    const card = hitOverviewCard(
+                      overview.scene,
+                      screenToFlowPosition(
+                        { x: event.clientX, y: event.clientY },
+                        { snapToGrid: false },
+                      ),
+                    );
+                    if (card) openPreview(card.id);
+                  }}
                   panOnDrag
                   nodesDraggable={false}
                   nodesConnectable={false}
@@ -90,6 +124,18 @@ function SharedSceneContent({ graph, overlay, embedded }: SharedSceneProps) {
                   disableKeyboardA11y
                   deleteKeyCode={null}
                 />
+                {overview.mount && overviewBackend && overview.scene && (
+                  <Suspense>
+                    <GpuLayer
+                      key={overviewBackend}
+                      backend={overviewBackend}
+                      scene={overview.scene}
+                      active={overview.requested}
+                      onReady={overview.onReady}
+                      onError={overview.onError}
+                    />
+                  </Suspense>
+                )}
                 {overlay(minimap, setMinimap)}
                 <MediaLightbox
                   items={items}

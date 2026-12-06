@@ -4,6 +4,7 @@ import { useEffect } from "react";
 import type { CollaborationBatch, CollaborationResult } from "@/api/canvas/collaboration";
 import type { CanvasGraphDto } from "@/api/canvas/type";
 import { emptyTimeline, textClip } from "@/components/timeline-editor/model";
+import { overviewMoveChanges } from "@/components/canvas-editor/gpu/overview-gesture";
 import { useCanvasCollaboration } from "@/hooks/use-canvas-collaboration";
 import { installDom } from "@/tests/helpers/dom";
 import { ApiError } from "@/utils/requests/request";
@@ -21,6 +22,7 @@ import {
   canvasCollaborationDraftKey,
   pruneCanvasCollaborationDrafts,
 } from "@/utils/canvas/collaboration-session";
+import { deserializeGraph } from "@/utils/canvas/canvas-persistence";
 
 const graph = (): CanvasGraphDto => ({
   nodes: [
@@ -44,6 +46,74 @@ const graph = (): CanvasGraphDto => ({
 const passResponse = <T,>(data: unknown): T => data as T;
 
 describe("画布协作增量", () => {
+  test("两端远景拖同一节点时，后提交的一端报告冲突，接受远端后重新打开结果一致", () => {
+    const initial = graph();
+    const alice = new CanvasCollaborationSession(1, 8, initial);
+    const bob = new CanvasCollaborationSession(1, 8, initial);
+    const ids = new Set(["first"]);
+    const origin = new Map([["first", { position: initial.nodes[0].position }]]);
+    const gesture = new Map([
+      ["first", { revision: 8, position: initial.nodes[0].position, active: false }],
+    ]);
+    const move = (before: CanvasGraphDto, x: number) => {
+      const positions = overviewMoveChanges(
+        deserializeGraph(before).nodes,
+        ids,
+        { x, y: 0 },
+        origin,
+      );
+      return applyCollaborationChanges(
+        before,
+        positions.map(({ id, position }) => ({ kind: "node", id, fields: { position } })),
+      );
+    };
+    alice.capture(initial, move(initial, 30), gesture);
+    const accepted = alice.next()!;
+    const update = { epoch: 1, revision: 9, opId: accepted.opId, changes: accepted.changes };
+    alice.apply(update);
+    bob.apply(update, "replay");
+    bob.capture(bob.optimistic, move(bob.optimistic, 65), gesture);
+    const rejected = bob.next()!;
+    expect(rejected.changes[0].fields?.position).toEqual({ x: 65, y: 0 });
+    expect(rejected.changes[0].fieldBases?.position).toBe(8);
+    bob.apply({
+      epoch: 1,
+      revision: 9,
+      opId: rejected.opId,
+      conflicts: [
+        { kind: "node", id: "first", field: "position", revision: 9, value: { x: 30, y: 0 } },
+      ],
+    });
+    expect(bob.resolve(rejected.opId, false, 9)).toBe(true);
+    const reconnected = new CanvasCollaborationSession(1, 9, alice.confirmed);
+    expect(bob.optimistic.nodes).toEqual(reconnected.optimistic.nodes);
+    expect(bob.optimistic.nodes[0].position).toEqual({ x: 30, y: 0 });
+  });
+
+  test("另一端删除拖动节点后，远景松手不会产生位置提交", () => {
+    const initial = graph();
+    const session = new CanvasCollaborationSession(1, 8, initial);
+    session.apply(
+      {
+        epoch: 1,
+        revision: 9,
+        changes: [{ kind: "node", id: "first", action: "delete" }],
+      },
+      "replay",
+    );
+    const origins = new Map([["first", { position: initial.nodes[0].position }]]);
+    expect(
+      overviewMoveChanges(
+        deserializeGraph(session.optimistic).nodes,
+        new Set(["first"]),
+        { x: 65, y: 0 },
+        origins,
+      ),
+    ).toEqual([]);
+    expect(session.next()).toBeNull();
+    expect(session.optimistic.nodes.map(({ id }) => id)).toEqual(["second"]);
+  });
+
   test("同字段冲突后显示最新提示词草稿，后续打字合并到同一笔待提交", () => {
     const initial = graph();
     const session = new CanvasCollaborationSession(1, 8, initial);

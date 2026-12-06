@@ -103,13 +103,16 @@ function createScenePainter(app: Application, host: HTMLElement, scheduleDraw: (
   const textures = new Map<Cover, Texture>();
   const pending = new Map<string, Promise<HTMLCanvasElement | null>>();
 
-  function rebuild(scene: OverviewScene, ids: ReadonlySet<string> | undefined) {
+  function rebuild(
+    scene: OverviewScene,
+    gesture: Extract<OverviewGesture, { type: "move" }> | undefined,
+  ) {
     sceneDrawn = scene;
-    movingIds = ids;
+    movingIds = gesture?.ids;
     generation++;
     const active = generation;
     current?.destroy({ children: true });
-    const split = ids && splitOverviewScene(scene, ids);
+    const split = gesture && splitOverviewScene(scene, gesture.ids, gesture.anchors);
     const still = geometry(split?.still ?? scene, host);
     const moving = split && geometry(split.moving, host);
     const lifted = new Set(split?.moving.cards.map(({ id }) => id));
@@ -184,7 +187,7 @@ function createScenePainter(app: Application, host: HTMLElement, scheduleDraw: (
   function draw(scene: OverviewScene, gesture: OverviewGesture | null) {
     const ids = gesture?.type === "move" ? gesture.ids : undefined;
     const rebuildScene = sceneDrawn !== scene || movingIds !== ids;
-    if (rebuildScene) rebuild(scene, ids);
+    if (rebuildScene) rebuild(scene, gesture?.type === "move" ? gesture : undefined);
     if (!rebuildScene && gesture === lastGesture) return;
     lastGesture = gesture;
     if (gesture?.type === "move") {
