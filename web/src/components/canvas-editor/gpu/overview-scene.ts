@@ -1,6 +1,7 @@
-import type { XYPosition } from "@xyflow/react";
-import type { CanvasEdge, FlowNode } from "@/types";
+import { Position, type XYPosition } from "@xyflow/react";
+import type { CanvasEdge, FlowNode, GroupHue } from "@/types";
 import { GROUP_MIN, isGroupNode } from "@/utils/canvas/group";
+import { canvasEdgePath } from "@/utils/canvas/edge-path";
 import { variantUrl } from "@/utils/canvas/media-lod";
 import { nodeFrameSize, resolveNodeAspect, sharedParamAspect } from "@/utils/canvas/node-frame";
 import { CANVAS_MIN_ZOOM } from "../viewport";
@@ -32,23 +33,74 @@ export type OverviewItem = OverviewRect & {
 export type OverviewCard = OverviewItem & {
   /** 封面缩略图地址。 */
   preview?: string;
+  /** 缩略图不可用时使用的原图。 */
+  previewFallback?: string;
 };
+
+export type OverviewGroup = OverviewItem & {
+  /** 组名称。 */
+  label: string;
+  /** 组框颜色。 */
+  color?: GroupHue;
+  /** 组名称颜色。 */
+  labelColor?: GroupHue;
+};
+
+/** 沿用近景组框的颜色、透明度和线宽。 */
+export function overviewGroupBorder({
+  color,
+  selected,
+}: Pick<OverviewGroup, "color" | "selected">) {
+  return {
+    token: selected ? "--node-ring" : color ? `--group-${color}` : "--foreground",
+    opacity: selected ? 1 : color ? 0.4 : 0.2,
+    width: 1,
+  };
+}
 
 /** 独立于 React Flow 的渲染输入。 */
 export type OverviewScene = {
   /** 普通节点。 */
   cards: OverviewCard[];
   /** 组框。 */
-  groups: OverviewItem[];
+  groups: OverviewGroup[];
   /** 连接的节点矩形。 */
-  lines: { source: OverviewItem; target: OverviewItem }[];
+  lines: OverviewEdge[];
 };
+
+/** 场景连线沿用画布的曲线选项和选中态。 */
+export type OverviewEdge = {
+  /** 起点节点。 */
+  source: OverviewItem;
+  /** 终点节点。 */
+  target: OverviewItem;
+  /** React Flow 路径类型。 */
+  path: NonNullable<NonNullable<CanvasEdge["data"]>["path"]>;
+  /** 连线自身是否选中。 */
+  selected?: boolean;
+};
+
+export function overviewEdgePath(
+  { source, target, path }: OverviewEdge,
+  sourceOffset?: XYPosition,
+  targetOffset?: XYPosition,
+) {
+  return canvasEdgePath({
+    type: path,
+    sourceX: source.x + source.width + (sourceOffset?.x ?? 0),
+    sourceY: source.y + source.height / 2 + (sourceOffset?.y ?? 0),
+    targetX: target.x + (targetOffset?.x ?? 0),
+    targetY: target.y + target.height / 2 + (targetOffset?.y ?? 0),
+    sourcePosition: Position.Right,
+    targetPosition: Position.Left,
+  })[0];
+}
 
 export function createOverviewScene(nodes: FlowNode[], edges: CanvasEdge[]): OverviewScene {
   const byId = new Map(nodes.map((node) => [node.id, node]));
   const rectangles = new Map<string, OverviewItem>();
   const cards: OverviewCard[] = [];
-  const groups: OverviewItem[] = [];
+  const groups: OverviewGroup[] = [];
 
   for (const node of nodes) {
     if (node.hidden) continue;
@@ -77,26 +129,56 @@ export function createOverviewScene(nodes: FlowNode[], edges: CanvasEdge[]): Ove
     };
     rectangles.set(node.id, rect);
     if (isGroupNode(node)) {
-      groups.push(rect);
+      groups.push({
+        ...rect,
+        label: node.data.label,
+        color: node.data.color,
+        labelColor: node.data.labelColor,
+      });
       continue;
     }
     const { src, mediaType, kind } = node.data;
+    const type = mediaType ?? (kind === "character" ? "image" : kind);
     const cover =
-      src && mediaType !== "audio" && kind !== "audio"
-        ? variantUrl(src, mediaType === "video" || kind === "video" ? "poster" : "thumb")
+      src && (type === "image" || type === "video")
+        ? variantUrl(src, type === "video" ? "poster" : "thumb")
         : undefined;
     cards.push({
       ...rect,
-      preview: cover?.hasVariant ? cover.url : undefined,
+      preview: type === "image" || cover?.hasVariant ? cover?.url : undefined,
+      previewFallback: type === "image" && cover?.hasVariant ? (src ?? undefined) : undefined,
     });
   }
 
   const lines = edges.flatMap((edge) => {
     const source = rectangles.get(edge.source);
     const target = rectangles.get(edge.target);
-    return source && target && !edge.hidden ? [{ source, target }] : [];
+    return source && target && !edge.hidden
+      ? [
+          {
+            source,
+            target,
+            path: edge.data?.path ?? "bezier",
+            selected: edge.selected,
+          } satisfies OverviewEdge,
+        ]
+      : [];
   });
   return { cards, groups, lines };
+}
+
+/** 只取与视口相交的卡片，供远景封面和标题使用。 */
+export function visibleOverviewCards<T extends OverviewRect>(
+  cards: readonly T[],
+  viewport: OverviewRect,
+): T[] {
+  return cards.filter(
+    ({ x, y, width, height }) =>
+      x < viewport.x + viewport.width &&
+      x + width > viewport.x &&
+      y < viewport.y + viewport.height &&
+      y + height > viewport.y,
+  );
 }
 
 export function hitOverviewCard(scene: OverviewScene, point: XYPosition) {

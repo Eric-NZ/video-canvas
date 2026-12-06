@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { getBezierPath, Position } from "@xyflow/react";
 import type { CanvasEdge, FlowNode } from "@/types";
 import {
   overviewDragIds,
@@ -8,11 +9,14 @@ import {
 } from "@/components/canvas-editor/gpu/overview-gesture";
 import {
   createOverviewScene,
+  overviewEdgePath,
+  overviewGroupBorder,
   hitOverviewCard,
   nextOverviewDetail,
   overviewMinimumZoom,
   projectOverviewNodes,
   restoreOverviewHidden,
+  visibleOverviewCards,
 } from "@/components/canvas-editor/gpu/overview-scene";
 
 const group: FlowNode = {
@@ -48,6 +52,89 @@ test("远景使用组内节点的世界坐标，双击命中卡片并沿用现�
   expect(
     overviewMinimumZoom({ width: 160000, height: 80000 }, { width: 1440, height: 900 }),
   ).toBeLessThan(0.01);
+});
+
+test("远景连线使用近景的曲线路径，并保留端点和连线选中态", () => {
+  const target: FlowNode = {
+    ...card,
+    id: "target",
+    position: { x: 200, y: 300 },
+    parentId: undefined,
+    selected: false,
+  };
+  const scene = createOverviewScene(
+    [group, card, target],
+    [{ id: "a", source: card.id, target: target.id, selected: true }],
+  );
+  const [line] = scene.lines;
+  expect(line.selected).toBe(true);
+  expect(line.source.selected).toBe(true);
+  expect(overviewEdgePath(line)).toBe(
+    getBezierPath({
+      sourceX: 1460,
+      sourceY: 670,
+      targetX: 200,
+      targetY: 400,
+      sourcePosition: Position.Right,
+      targetPosition: Position.Left,
+    })[0],
+  );
+});
+
+test("远景保留图片原地址、组框色和标签色，视频只使用封面", () => {
+  const picture = { ...card, data: { ...card.data, src: "https://example.test/still.png" } };
+  const hostedImage = { ...card, id: "hosted" };
+  const video: FlowNode = {
+    ...card,
+    id: "video",
+    data: { kind: "video", label: "成片", src: "/files/clip.mp4", mediaType: "video" },
+  };
+  const scene = createOverviewScene(
+    [
+      { ...group, data: { label: "组", color: "blue", labelColor: "orange" } },
+      picture,
+      video,
+      hostedImage,
+    ],
+    [],
+  );
+  expect(scene.cards[0]).toMatchObject({ preview: "https://example.test/still.png" });
+  expect(scene.cards[0]).not.toHaveProperty("label");
+  expect(scene.cards[1]).toMatchObject({ preview: "/files/clip.mp4?v=poster" });
+  expect(scene.cards[1].previewFallback).toBeUndefined();
+  expect(scene.cards[2].previewFallback).toBe("/files/frame.png");
+  expect(scene.groups[0]).toMatchObject({ color: "blue", labelColor: "orange", label: "组" });
+});
+
+test("远景组框使用近景的细虚线描边，选中后取主题选中色", () => {
+  expect(overviewGroupBorder({ selected: false, color: "blue" })).toEqual({
+    token: "--group-blue",
+    opacity: 0.4,
+    width: 1,
+  });
+  expect(overviewGroupBorder({ selected: true, color: "blue" })).toEqual({
+    token: "--node-ring",
+    opacity: 1,
+    width: 1,
+  });
+});
+
+test("远景移到图谱另一端时会选取当前视口里的封面", () => {
+  const offscreen: FlowNode[] = Array.from({ length: 75 }, (_, index) => ({
+    ...card,
+    id: `off-${index}`,
+    parentId: undefined,
+    position: { x: index * 500, y: 0 },
+  }));
+  const visible = createOverviewScene(
+    [...offscreen, { ...card, parentId: undefined, position: { x: 40000, y: 300 } }],
+    [],
+  );
+  expect(
+    visibleOverviewCards(visible.cards, { x: 39900, y: 200, width: 700, height: 600 }).map(
+      ({ id }) => id,
+    ),
+  ).toEqual([card.id]);
 });
 
 test("低于 20% 进入 GPU 远景，放大到 22% 回近景", () => {

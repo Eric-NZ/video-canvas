@@ -1,20 +1,13 @@
 import React, { useState } from "react";
-import type { Edge, EdgeProps, Position } from "@xyflow/react";
-import {
-  BaseEdge,
-  EdgeLabelRenderer,
-  getBezierPath,
-  getStraightPath,
-  getSmoothStepPath,
-  useReactFlow,
-  useStore,
-} from "@xyflow/react";
+import type { Edge, EdgeProps } from "@xyflow/react";
+import { BaseEdge, EdgeLabelRenderer, useReactFlow, useStore } from "@xyflow/react";
 import { Scissors } from "lucide-react";
 import { motion, useReducedMotion } from "motion/react";
 
 import { DURATION, EASE_OUT_CSS, TAP, ms } from "@/lib/motion";
 import { cn } from "@/lib/utils";
 import { cutButtonScale, nearestRatio, shouldShowCutButton } from "@/utils/canvas/edge-cut";
+import { canvasEdgePath } from "@/utils/canvas/edge-path";
 import { isEdgeHighlighted, shouldShowSweep } from "@/utils/canvas/edge-sweep";
 
 export type AnimatedSvgEdge = Edge<{
@@ -117,7 +110,7 @@ export function AnimatedSvgEdge({
   const highlighted = isEdgeHighlighted(selection);
   const showSweep = shouldShowSweep({ ...selection, running, dragging });
 
-  const [path, labelX, labelY] = getPath({
+  const [path, labelX, labelY] = canvasEdgePath({
     type: data.path ?? "bezier",
     sourceX,
     sourceY,
@@ -370,69 +363,6 @@ const shapes = {
     </g>
   ),
 } satisfies Record<string, AnimatedSvg>;
-
-/**
- * Chooses which of React Flow's edge path algorithms to use based on the provided
- * `type`.
- */
-function getPath({
-  type,
-  sourceX,
-  sourceY,
-  targetX,
-  targetY,
-  sourcePosition,
-  targetPosition,
-}: {
-  type: "bezier" | "smoothstep" | "step" | "straight";
-  sourceX: number;
-  sourceY: number;
-  targetX: number;
-  targetY: number;
-  sourcePosition: Position;
-  targetPosition: Position;
-}) {
-  switch (type) {
-    case "bezier":
-      return getBezierPath({
-        sourceX,
-        sourceY,
-        targetX,
-        targetY,
-        sourcePosition,
-        targetPosition,
-      });
-
-    case "smoothstep":
-      return getSmoothStepPath({
-        sourceX,
-        sourceY,
-        targetX,
-        targetY,
-        sourcePosition,
-        targetPosition,
-      });
-
-    case "step":
-      return getSmoothStepPath({
-        sourceX,
-        sourceY,
-        targetX,
-        targetY,
-        sourcePosition,
-        targetPosition,
-        borderRadius: 0,
-      });
-
-    case "straight":
-      return getStraightPath({
-        sourceX,
-        sourceY,
-        targetX,
-        targetY,
-      });
-  }
-}
 
 /**
  * Construct the props for an `<animateMotion />` element based on an

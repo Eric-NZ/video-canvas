@@ -137,12 +137,7 @@ import {
 } from "./editor-api";
 import { applyNodeDefaults, NodeExtensionsProvider, type NodeExtensions } from "./extensions";
 import { canvasEditingPolicy } from "./editing-policy";
-import {
-  hitOverviewCard,
-  hitOverviewItem,
-  projectOverviewNodes,
-  restoreOverviewHidden,
-} from "./gpu/overview-scene";
+import { hitOverviewItem, projectOverviewNodes, restoreOverviewHidden } from "./gpu/overview-scene";
 import {
   overviewDragIds,
   overviewMoveChanges,
@@ -946,12 +941,6 @@ const EditableCanvasEditor = memo(function EditableCanvasEditor({
   const selectNode = useSelectNode();
   const clearSelection = useClearSelection();
   const locateNode = useLocateNode();
-  const pickOverviewCard = (event: React.MouseEvent) =>
-    overviewScene &&
-    hitOverviewCard(
-      overviewScene,
-      screenToFlowPosition({ x: event.clientX, y: event.clientY }, { snapToGrid: false }),
-    );
   const overviewWorldPoint = (point: FlowNode["position"]) =>
     screenToFlowPosition(point, { snapToGrid: false });
   const overviewSelectionChanges = (ids: ReadonlySet<string>) =>
@@ -1024,17 +1013,8 @@ const EditableCanvasEditor = memo(function EditableCanvasEditor({
     if (toggle && selection.has(item.id)) selection.delete(item.id);
     else selection.add(item.id);
     onNodesChange(overviewSelectionChanges(selection));
-  };
-  const onOverviewDoubleClick = (event: React.MouseEvent) => {
-    if (overviewGesture.ignoreClick()) return;
-    if (!(event.target as Element).closest(".react-flow__pane")) return;
-    const card = pickOverviewCard(event);
-    if (!card) return;
-    const { width, height } = flowStore.getState();
-    if (width > 0 && height > 0)
-      void setViewport(getViewportForBounds(card, width, height, 0.68, 1, 0.25), {
-        duration: 320,
-      });
+    const node = getNode(item.id);
+    setMenuId(node && isGroupNode(node) ? node.id : null);
   };
   const [preview, setPreview] = useState<LightboxTarget | null>(null);
   const previewOpen = preview !== null;
@@ -1067,34 +1047,71 @@ const EditableCanvasEditor = memo(function EditableCanvasEditor({
       origin: rect ? { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 } : null,
     });
   }, []);
-  const onNodeDoubleClick = useCallback(
-    (event: React.MouseEvent, node: FlowNode) => {
-      if (isGroupNode(node)) return;
-      // 视频控制条、按钮、输入框上的双击是它们自己的事
-      if ((event.target as Element).closest("button, input, textarea, a, .nodrag")) return;
+  const openNodeContents = useCallback(
+    (node: FlowNode, origin: DOMRect | null) => {
+      if (isGroupNode(node)) return false;
       // 只读预览：只放大看，导演台 / 角色详情 / 分镜表这些能改数据的弹窗不打开
       if (editable) {
         // 导演台双击打开编辑器，不进灯箱
         if (node.data.kind === "director") {
           openDirector(node.id, node.data);
-          return;
+          return true;
         }
         // 角色卡双击打开详情（角色名、形象名、补充图、音色），不进灯箱
         if (node.data.kind === "character") {
           useCharacterDetail.getState().open(node.id);
-          return;
+          return true;
         }
         // 分镜表双击打开表格编辑弹窗
         if (node.data.kind === "storyboard") {
           useStoryboardEditor.getState().open(node.id);
-          return;
+          return true;
         }
       }
-      if (collectPreviewItems([node]).length === 0) return;
-      startPreview(node.id, event.currentTarget.getBoundingClientRect());
+      if (collectPreviewItems([node]).length === 0) return false;
+      startPreview(node.id, origin);
+      return true;
     },
     [editable, startPreview],
   );
+  const onNodeDoubleClick = useCallback(
+    (event: React.MouseEvent, node: FlowNode) => {
+      // 视频控制条、按钮、输入框上的双击是它们自己的事
+      if ((event.target as Element).closest("button, input, textarea, a, .nodrag")) return;
+      openNodeContents(node, event.currentTarget.getBoundingClientRect());
+    },
+    [openNodeContents],
+  );
+  const onOverviewDoubleClick = (event: React.MouseEvent) => {
+    if (isPanning || overviewGesture.ignoreClick() || !overviewScene) return;
+    const pane = (event.target as Element).closest(".react-flow__pane");
+    if (!pane) return;
+    const item = hitOverviewItem(
+      overviewScene,
+      overviewWorldPoint({ x: event.clientX, y: event.clientY }),
+    );
+    if (!item) {
+      if (editable) onDoubleClick(event);
+      return;
+    }
+    const node = getNode(item.id);
+    if (!node) return;
+    const { x, y, zoom } = getViewport();
+    const bounds = pane.getBoundingClientRect();
+    const origin = new DOMRect(
+      bounds.left + x + item.x * zoom,
+      bounds.top + y + item.y * zoom,
+      item.width * zoom,
+      item.height * zoom,
+    );
+    if (openNodeContents(node, origin)) return;
+    if (editable) onNodesChange(overviewSelectionChanges(new Set([item.id])));
+    const { width, height } = flowStore.getState();
+    if (width > 0 && height > 0)
+      void setViewport(getViewportForBounds(item, width, height, 0.68, 1, 0.25), {
+        duration: 320,
+      });
+  };
   /** 功能区的「放大」：和双击一样的效果，弹层从节点中心长出来 */
   const previewNode = useCallback(
     (id: string) => {

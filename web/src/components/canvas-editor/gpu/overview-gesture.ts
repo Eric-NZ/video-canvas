@@ -99,6 +99,7 @@ export function splitOverviewScene(
     const movingSource = isMoving(line.source);
     const movingTarget = isMoving(line.target);
     const projected = {
+      ...line,
       source: movingSource ? anchor(line.source) : line.source,
       target: movingTarget ? anchor(line.target) : line.target,
     };
