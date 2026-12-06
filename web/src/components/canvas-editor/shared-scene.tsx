@@ -123,17 +123,18 @@ function SharedSceneContent({ graph, overlay, embedded, gpuOverview }: SharedSce
                   elementsSelectable={false}
                   disableKeyboardA11y
                   deleteKeyCode={null}
-                />
-                {overview.scene && (
-                  <Suspense>
-                    <GpuLayer
-                      scene={overview.scene}
-                      active={overview.requested}
-                      onReady={overview.onReady}
-                      onError={overview.onError}
-                    />
-                  </Suspense>
-                )}
+                >
+                  {overview.scene && (
+                    <Suspense>
+                      <GpuLayer
+                        scene={overview.scene}
+                        active={overview.requested}
+                        onReady={overview.onReady}
+                        onError={overview.onError}
+                      />
+                    </Suspense>
+                  )}
+                </CanvasFlowSurface>
                 {overlay(minimap, setMinimap)}
                 <MediaLightbox
                   items={items}

@@ -12,7 +12,7 @@ import {
   type OverviewScene,
 } from "./overview-scene";
 import { createOverviewCovers } from "./overview-covers";
-import { splitOverviewScene, type OverviewGesture } from "./overview-gesture";
+import { overviewDropTargets, splitOverviewScene, type OverviewGesture } from "./overview-gesture";
 import type { OverviewGestureStore } from "./use-overview-gesture";
 
 const CONTENT_REFRESH_MS = 100;
@@ -178,6 +178,10 @@ function createScenePainter(app: Application, host: HTMLElement, scheduleDraw: (
   let crossing: ReturnType<typeof splitOverviewScene>["crossing"] = [];
   let crossingGraphics: Graphics | undefined;
   let marquee: Graphics | undefined;
+  let dropHighlight: Graphics | undefined;
+  let dropOutlineWidth = 0;
+  let dropGlowWidth = 0;
+  let dropGlow: ReturnType<typeof themePaint>;
   let paints: ReturnType<typeof edgePaints>;
   let ring = 0;
   const covers = createOverviewCovers(scheduleDraw);
@@ -244,6 +248,10 @@ function createScenePainter(app: Application, host: HTMLElement, scheduleDraw: (
     lastContentRefresh = -Infinity;
     paints = edgePaints(host);
     ring = labelColor("--node-ring");
+    const styles = getComputedStyle(host);
+    dropOutlineWidth = Number.parseFloat(styles.getPropertyValue("--canvas-group-drop-outline"));
+    dropGlowWidth = Number.parseFloat(styles.getPropertyValue("--canvas-group-drop-glow"));
+    dropGlow = themePaint(host, "--canvas-group-drop-glow-color");
     current?.destroy({ children: true });
     const split = gesture && splitOverviewScene(scene, gesture.ids, gesture.anchors);
     stillScene = split?.still ?? scene;
@@ -254,11 +262,12 @@ function createScenePainter(app: Application, host: HTMLElement, scheduleDraw: (
     crossing = split?.crossing ?? [];
     crossingGraphics = new Graphics();
     marquee = new Graphics();
+    dropHighlight = new Graphics();
     movingLayer = moving?.sceneLayer;
     current = new Container();
     current.addChild(still.sceneLayer, crossingGraphics);
     if (movingLayer) current.addChild(movingLayer);
-    current.addChild(marquee);
+    current.addChild(dropHighlight, marquee);
     app.stage.addChild(current);
   }
 
@@ -308,9 +317,24 @@ function createScenePainter(app: Application, host: HTMLElement, scheduleDraw: (
     refreshContent(width, height, transform);
     if (!rebuildScene && gesture === lastGesture) return;
     lastGesture = gesture;
+    dropHighlight?.clear();
     if (gesture?.type === "move") {
       const { x, y } = gesture.delta;
       movingLayer?.position.set(x, y);
+      if (movingScene && stillScene.groups.length && dropHighlight) {
+        for (const box of overviewDropTargets(
+          movingScene.cards,
+          stillScene.groups,
+          gesture.ids,
+          gesture.delta,
+        )) {
+          dropHighlight
+            .roundRect(box.x, box.y, box.width, box.height, 24)
+            .stroke({ ...dropGlow, width: dropGlowWidth, alignment: 0 })
+            .roundRect(box.x, box.y, box.width, box.height, 24)
+            .stroke({ color: ring, width: dropOutlineWidth, alignment: 0 });
+        }
+      }
       if (crossingGraphics && crossing.length) {
         crossingGraphics.clear();
         strokeOverviewEdges(crossingGraphics, crossing, paints, gesture.delta);
@@ -480,7 +504,7 @@ export default function GpuLayer({
       ref={host}
       aria-hidden="true"
       hidden={!active}
-      className="pointer-events-none absolute inset-0"
+      className="pointer-events-none absolute inset-0 z-0"
     />
   );
 }

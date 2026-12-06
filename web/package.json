@@ -77,5 +77,8 @@
     "oxlint": "^1.81.0",
     "typescript": "~6.0.2",
     "vite": "^8.3.0"
+  },
+  "patchedDependencies": {
+    "@xyflow/react@12.12.0": "patches/@xyflow%2Freact@12.12.0.patch"
   }
 }

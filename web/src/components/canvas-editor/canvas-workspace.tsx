@@ -13,6 +13,7 @@ import { useSettingsStore } from "@/store";
 import type { CanvasEdge, CanvasNode, FlowNode } from "@/types";
 
 import { CutEditorProvider } from "./cut-editor";
+import { CanvasZoomRuler } from "./canvas-zoom-ruler";
 import { canvasEdgeTypes, canvasNodeTypes } from "./renderers";
 import { CANVAS_MIN_ZOOM } from "./viewport";
 
@@ -73,6 +74,7 @@ export function CanvasFlowSurface({
       zoomOnDoubleClick={false}
     >
       <CanvasBackgroundLayer background={background} />
+      <CanvasZoomRuler />
       {children}
       {minimap && (
         <div

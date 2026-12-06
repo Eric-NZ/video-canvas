@@ -397,6 +397,9 @@
 .react-flow {
   --xy-background-color: var(--canvas-bg);
   --xy-background-pattern-color: var(--canvas-dot);
+  --canvas-group-drop-outline: 2px;
+  --canvas-group-drop-glow: 6px;
+  --canvas-group-drop-glow-color: color-mix(in oklch, var(--foreground) 10%, transparent);
   --xy-edge-stroke: var(--edge);
   --xy-minimap-background-color: var(--chrome);
   --xy-minimap-mask-background-color: color-mix(in oklch, var(--canvas-bg) 60%, transparent);
@@ -479,8 +482,8 @@
 /* 拖着节点悬在组上方：组框外圈描边提示「松手入组」（设计稿 6.10）。属性由 flow.tsx 直接写在 DOM 上，不走 React state */
 .react-flow__node-group[data-drop-target] [data-slot="group-frame"] {
   box-shadow:
-    0 0 0 2px var(--node-ring),
-    0 0 0 6px color-mix(in oklch, var(--foreground) 10%, transparent);
+    0 0 0 var(--canvas-group-drop-outline) var(--node-ring),
+    0 0 0 var(--canvas-group-drop-glow) var(--canvas-group-drop-glow-color);
 }
 
 /* 悬停引用条缩略图或提示词里的 chip 时，画布上的源节点虚线圈出来（设计稿 6.7） */

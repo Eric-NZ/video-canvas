@@ -1,0 +1,96 @@
+diff --git a/dist/esm/index.js b/dist/esm/index.js
+index 422889fc98ea26cf4c4b45d6d7b84479550f4728..167294051f04f205c50e0413ad0d420ec9540e2f 100644
+--- a/dist/esm/index.js
++++ b/dist/esm/index.js
+@@ -2126,9 +2126,16 @@ function FlowRendererComponent({ children, onPaneClick, onPaneMouseEnter, onPane
+ FlowRendererComponent.displayName = 'FlowRenderer';
+ const FlowRenderer = memo(FlowRendererComponent);
+
++// Keep a small screen-space margin so nodes and edges do not remount at the pane boundary.
++const viewportOverscan = 96;
+ const selector$c = (onlyRenderVisible) => (s) => {
+     return onlyRenderVisible
+-        ? getNodesInside(s.nodeLookup, { x: 0, y: 0, width: s.width, height: s.height }, s.transform, true).map((node) => node.id)
++        ? getNodesInside(s.nodeLookup, {
++            x: -viewportOverscan,
++            y: -viewportOverscan,
++            width: s.width + viewportOverscan * 2,
++            height: s.height + viewportOverscan * 2,
++        }, s.transform, true).map((node) => node.id)
+         : Array.from(s.nodeLookup.keys());
+ };
+ /**
+@@ -2424,7 +2431,12 @@ function useVisibleEdgeIds(onlyRenderVisible) {
+         }
+         const visibleEdgeIds = [];
+         if (s.width && s.height) {
++            const [x, y, zoom] = s.transform;
++            const transform = [x + viewportOverscan, y + viewportOverscan, zoom];
++            const width = s.width + viewportOverscan * 2;
++            const height = s.height + viewportOverscan * 2;
+             for (const edge of s.edges) {
++                if (edge.hidden) continue;
+                 const sourceNode = s.nodeLookup.get(edge.source);
+                 const targetNode = s.nodeLookup.get(edge.target);
+                 if (sourceNode &&
+@@ -2432,9 +2444,9 @@ function useVisibleEdgeIds(onlyRenderVisible) {
+                     isEdgeVisible({
+                         sourceNode,
+                         targetNode,
+-                        width: s.width,
+-                        height: s.height,
+-                        transform: s.transform,
++                        width,
++                        height,
++                        transform,
+                     })) {
+                     visibleEdgeIds.push(edge.id);
+                 }
+diff --git a/dist/esm/index.mjs b/dist/esm/index.mjs
+index 422889fc98ea26cf4c4b45d6d7b84479550f4728..167294051f04f205c50e0413ad0d420ec9540e2f 100644
+--- a/dist/esm/index.mjs
++++ b/dist/esm/index.mjs
+@@ -2126,9 +2126,16 @@ function FlowRendererComponent({ children, onPaneClick, onPaneMouseEnter, onPane
+ FlowRendererComponent.displayName = 'FlowRenderer';
+ const FlowRenderer = memo(FlowRendererComponent);
+
++// Keep a small screen-space margin so nodes and edges do not remount at the pane boundary.
++const viewportOverscan = 96;
+ const selector$c = (onlyRenderVisible) => (s) => {
+     return onlyRenderVisible
+-        ? getNodesInside(s.nodeLookup, { x: 0, y: 0, width: s.width, height: s.height }, s.transform, true).map((node) => node.id)
++        ? getNodesInside(s.nodeLookup, {
++            x: -viewportOverscan,
++            y: -viewportOverscan,
++            width: s.width + viewportOverscan * 2,
++            height: s.height + viewportOverscan * 2,
++        }, s.transform, true).map((node) => node.id)
+         : Array.from(s.nodeLookup.keys());
+ };
+ /**
+@@ -2424,7 +2431,12 @@ function useVisibleEdgeIds(onlyRenderVisible) {
+         }
+         const visibleEdgeIds = [];
+         if (s.width && s.height) {
++            const [x, y, zoom] = s.transform;
++            const transform = [x + viewportOverscan, y + viewportOverscan, zoom];
++            const width = s.width + viewportOverscan * 2;
++            const height = s.height + viewportOverscan * 2;
+             for (const edge of s.edges) {
++                if (edge.hidden) continue;
+                 const sourceNode = s.nodeLookup.get(edge.source);
+                 const targetNode = s.nodeLookup.get(edge.target);
+                 if (sourceNode &&
+@@ -2432,9 +2444,9 @@ function useVisibleEdgeIds(onlyRenderVisible) {
+                     isEdgeVisible({
+                         sourceNode,
+                         targetNode,
+-                        width: s.width,
+-                        height: s.height,
+-                        transform: s.transform,
++                        width,
++                        height,
++                        transform,
+                     })) {
+                     visibleEdgeIds.push(edge.id);
+                 }

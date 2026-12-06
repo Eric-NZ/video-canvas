@@ -3,6 +3,7 @@ import { getBezierPath, Position } from "@xyflow/react";
 import type { CanvasEdge, FlowNode } from "@/types";
 import {
   overviewDragIds,
+  overviewDropTargets,
   overviewMoveChanges,
   splitOverviewScene,
   overviewMarqueeIds,
@@ -18,6 +19,18 @@ import {
   restoreOverviewHidden,
   visibleOverviewCards,
 } from "@/components/canvas-editor/gpu/overview-scene";
+
+test("远景拖动时给节点中心落入的最上层组加描边，整组移动不触发入组", () => {
+  const card = { id: "moving", x: 0, y: 0, width: 100, height: 80 };
+  const groups = [
+    { id: "back", x: 100, y: 0, width: 400, height: 200, label: "后" },
+    { id: "front", x: 130, y: 0, width: 300, height: 200, label: "前" },
+  ];
+  const delta = { x: 100, y: 0 };
+  expect(overviewDropTargets([card], groups, new Set(["moving"]), delta)).toEqual([groups[1]]);
+  expect(overviewDropTargets([card], groups, new Set(["moving"]), { x: 0, y: 0 })).toEqual([]);
+  expect(overviewDropTargets([card], groups, new Set(["front"]), delta)).toEqual([]);
+});
 
 const group: FlowNode = {
   id: "g",

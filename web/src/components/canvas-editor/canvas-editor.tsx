@@ -1596,18 +1596,18 @@ const EditableCanvasEditor = memo(function EditableCanvasEditor({
                                         onGroup={groupSelected}
                                       />
                                     )}
+                                    {overviewScene && (
+                                      <Suspense>
+                                        <GpuLayer
+                                          scene={overviewScene}
+                                          active={overview.requested}
+                                          gestures={overviewGesture.store}
+                                          onReady={overview.onReady}
+                                          onError={overview.onError}
+                                        />
+                                      </Suspense>
+                                    )}
                                   </CanvasFlowSurface>
-                                  {overviewScene && (
-                                    <Suspense>
-                                      <GpuLayer
-                                        scene={overviewScene}
-                                        active={overview.requested}
-                                        gestures={overviewGesture.store}
-                                        onReady={overview.onReady}
-                                        onError={overview.onError}
-                                      />
-                                    </Suspense>
-                                  )}
 
                                   {!isPanning && pending && menu && (
                                     <PendingConnectionLine

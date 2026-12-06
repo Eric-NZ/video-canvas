@@ -4,11 +4,11 @@ import { GROUP_MIN, isGroupNode } from "@/utils/canvas/group";
 import { canvasEdgePath } from "@/utils/canvas/edge-path";
 import { variantUrl } from "@/utils/canvas/media-lod";
 import { canvasNodeSize } from "@/utils/canvas/node-frame";
-import { CANVAS_MIN_ZOOM } from "../viewport";
+import { CANVAS_MIN_ZOOM, OVERVIEW_ENTER_ZOOM } from "../viewport";
 
 /** 使用略高的退出阈值，避免在 20% 附近反复切换渲染层。 */
 export function nextOverviewDetail(inOverview: boolean, zoom: number): boolean {
-  return zoom < (inOverview ? 0.22 : 0.2);
+  return zoom < (inOverview ? 0.22 : OVERVIEW_ENTER_ZOOM);
 }
 
 /** 画布世界坐标中的矩形。 */

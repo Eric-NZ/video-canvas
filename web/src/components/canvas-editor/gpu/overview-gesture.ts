@@ -15,6 +15,26 @@ export type OverviewGesture =
 /** 相对父组的位置和起拖时的父组。 */
 export type OverviewMoveOrigin = Pick<FlowNode, "position" | "parentId">;
 
+/** 找出正在接收节点的组。和近景一样按节点中心与组的叠放顺序判定。 */
+export function overviewDropTargets<T extends OverviewItem>(
+  cards: readonly OverviewItem[],
+  groups: readonly T[],
+  ids: ReadonlySet<string>,
+  delta: XYPosition,
+): T[] {
+  const targets = new Set<T>();
+  for (const card of cards) {
+    if (!ids.has(card.id)) continue;
+    const x = card.x + card.width / 2 + delta.x;
+    const y = card.y + card.height / 2 + delta.y;
+    const group = groups.findLast(
+      (box) => x >= box.x && x <= box.x + box.width && y >= box.y && y <= box.y + box.height,
+    );
+    if (group) targets.add(group);
+  }
+  return [...targets];
+}
+
 export function overviewDragIds(nodes: FlowNode[], pressedId: string) {
   const pressed = nodes.find((node) => node.id === pressedId);
   const selected = new Set(
