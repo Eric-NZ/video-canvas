@@ -153,6 +153,7 @@ import { MultiSelectProvider, SelectionToolbar } from "./selection-toolbar";
 import { StoryboardEditorHost } from "./storyboard-node";
 import { TextNodeEditor, type TextNodeDraft } from "./text-node-editor";
 import { useCanvasShortcuts } from "./use-canvas-shortcuts";
+import { CANVAS_MIN_ZOOM, estimateCanvasNode } from "./viewport";
 
 /** 新节点的估算尺寸：从视口中心落节点时，让节点正中对准视口中心 */
 const NEW_NODE_SIZE = DEFAULT_NODE_SIZE;
@@ -370,6 +371,7 @@ const EditableCanvasEditor = memo(function EditableCanvasEditor({
   }, []);
   const initial = useMemo(() => deserializeGraph(canvas.graph), [canvas.graph]);
   const [nodes, setNodes] = useState(initial.nodes);
+  const virtualizeNodes = graphAdapter.virtualizeLargeGraph && nodes.length >= 200;
   const [edges, setEdges] = useEdgesState<CanvasEdge>(initial.edges);
   const flowStore = useStoreApi<FlowNode, CanvasEdge>();
   const overview = useGpuOverview(gpuOverview, nodes, edges);
@@ -380,8 +382,15 @@ const EditableCanvasEditor = memo(function EditableCanvasEditor({
   );
   const dragPositions = useRef(new Map<string, FlowNode["position"]>());
   const [contentNodes, setContentNodes] = useContentNodes(nodes, setNodes);
-  const { getViewport, setViewport, screenToFlowPosition, getNode, getNodes, deleteElements } =
-    useReactFlow<FlowNode, CanvasEdge>();
+  const {
+    getViewport,
+    setViewport,
+    screenToFlowPosition,
+    getNode,
+    getNodes,
+    deleteElements,
+    viewportInitialized,
+  } = useReactFlow<FlowNode, CanvasEdge>();
   const navigate = useNavigate();
   const hydratedRef = useRef(false);
   const nodesRef = useRef(nodes);
@@ -395,7 +404,15 @@ const EditableCanvasEditor = memo(function EditableCanvasEditor({
    * 刷新、返回再进来停在移动之后的位置；云端里的视口只在内容保存时顺带更新，用于第一次打开和换设备。
    */
   const userId = useMemo(() => getCurrentUserId(), []);
-  const appliedViewportRef = useRef(initial.viewport);
+  /** 首屏按保存的视口裁切。浏览器本机的视口优先于云端视口。 */
+  const [openingViewport] = useState(
+    () => (userId ? loadViewport(userId, canvas.id) : null) ?? initial.viewport,
+  );
+  /** 视口尺寸还在初始化时，允许恢复保存在普通缩放下限以下的远景。 */
+  const minZoom = viewportInitialized
+    ? overview.minZoom
+    : Math.min(overview.minZoom ?? CANVAS_MIN_ZOOM, openingViewport.zoom);
+  const appliedViewportRef = useRef(openingViewport);
   /** 打开时就发现草稿和云端冲突：把草稿内容留给冲突弹窗，让用户选加载最新还是另存为 */
   const [draftConflict, setDraftConflict] = useState(
     recovery?.kind === "conflict" ? recovery.graph : null,
@@ -645,9 +662,10 @@ const EditableCanvasEditor = memo(function EditableCanvasEditor({
           return position ? { ...node, position, dragging: true } : node;
         })
       : nodes;
-    flowStore.getState().setNodes(overviewActive ? projectOverviewNodes(projected) : projected);
+    const display = virtualizeNodes ? projected.map(estimateCanvasNode) : projected;
+    flowStore.getState().setNodes(overviewActive ? projectOverviewNodes(display) : display);
     for (const committed of collaborationCommits.current.splice(0)) committed();
-  }, [editable, flowStore, nodes, overviewActive]);
+  }, [editable, flowStore, nodes, overviewActive, virtualizeNodes]);
   useEffect(() => {
     edgesRef.current = edges;
   }, [edges]);
@@ -1506,18 +1524,14 @@ const EditableCanvasEditor = memo(function EditableCanvasEditor({
                                   <CanvasFlowSurface
                                     minimap={minimap}
                                     onMiniMapInteraction={view?.onLocalViewChange}
-                                    minZoom={overview.minZoom}
+                                    minZoom={minZoom}
+                                    defaultViewport={openingViewport}
                                     edges={visibleEdges}
-                                    onlyRenderVisibleElements={
-                                      graphAdapter.virtualizeLargeGraph && nodes.length >= 200
-                                    }
+                                    onlyRenderVisibleElements={virtualizeNodes}
                                     onNodesChange={onNodesChange}
                                     onEdgesChange={onEdgesChange}
-                                    onInit={() => {
-                                      // 本机视口优先于云端视口：刷新后停在移动之后的位置
-                                      const local = userId ? loadViewport(userId, canvas.id) : null;
-                                      appliedViewportRef.current = local ?? initial.viewport;
-                                      void setViewport(appliedViewportRef.current);
+                                    onInit={(flow) => {
+                                      appliedViewportRef.current = flow.getViewport();
                                       hydratedRef.current = true;
                                       if (recovery?.kind === "restored") {
                                         // 内容来自本地草稿，云端还没有：标脏让它排上传

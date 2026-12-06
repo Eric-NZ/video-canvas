@@ -15,6 +15,7 @@ import { TextNodeEditor, type TextNodeDraft } from "./text-node-editor";
 import { useLocateNode } from "./use-focus-node";
 import { hitOverviewCard, projectOverviewNodes } from "./gpu/overview-scene";
 import { useGpuOverview } from "./gpu/use-overview";
+import { estimateCanvasNode } from "./viewport";
 
 const legacyMediaTargets = new Set(["image", "video", "audio", "character"]);
 const GpuLayer = lazy(() => import("./gpu/gpu-layer"));
@@ -56,11 +57,12 @@ export function SharedCanvasScene(props: SharedSceneProps) {
 function SharedSceneContent({ graph, overlay, embedded, gpuOverview }: SharedSceneProps) {
   const layout = useMemo(() => sharedLayout(graph), [graph]);
   const overview = useGpuOverview(gpuOverview, layout.nodes, layout.edges);
+  const virtualizeNodes = !!gpuOverview && layout.nodes.length >= 200;
   const { screenToFlowPosition } = useReactFlow();
-  const displayNodes = useMemo(
-    () => (overview.active ? projectOverviewNodes(layout.nodes) : layout.nodes),
-    [layout.nodes, overview.active],
-  );
+  const displayNodes = useMemo(() => {
+    const nodes = virtualizeNodes ? layout.nodes.map(estimateCanvasNode) : layout.nodes;
+    return overview.active ? projectOverviewNodes(nodes) : nodes;
+  }, [layout.nodes, overview.active, virtualizeNodes]);
   const displayEdges = useMemo(
     () =>
       overview.active ? layout.edges.map((edge) => ({ ...edge, hidden: true })) : layout.edges,
@@ -96,7 +98,7 @@ function SharedSceneContent({ graph, overlay, embedded, gpuOverview }: SharedSce
                   nodes={displayNodes}
                   edges={displayEdges}
                   minZoom={overview.minZoom}
-                  onlyRenderVisibleElements={!!gpuOverview && layout.nodes.length >= 200}
+                  onlyRenderVisibleElements={virtualizeNodes}
                   defaultViewport={layout.viewport}
                   fitView={embedded}
                   onNodeDoubleClick={(_event, node) => openPreview(node.id)}
