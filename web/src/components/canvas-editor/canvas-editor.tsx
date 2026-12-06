@@ -193,15 +193,15 @@ function applyCommittedNodeChanges(
   changes: NodeChange<FlowNode>[],
   current: FlowNode[],
   viewReplacements: ReadonlySet<NodeChange<FlowNode>>,
-  overviewActive: boolean,
+  suspendDom: boolean,
 ) {
-  if (!viewReplacements.size && !overviewActive) return applyNodeChanges(changes, current);
+  if (!viewReplacements.size && !suspendDom) return applyNodeChanges(changes, current);
   return applyNodeChanges(
     changes.map((change) => {
-      if (overviewActive && change.type === "add") {
+      if (suspendDom && change.type === "add") {
         return { ...change, item: restoreOverviewHidden(change.item) };
       }
-      if (overviewActive && change.type === "replace") {
+      if (suspendDom && change.type === "replace") {
         const previous = current.find((node) => node.id === change.id);
         return { ...change, item: restoreOverviewHidden(change.item, previous) };
       }
@@ -375,10 +375,10 @@ const EditableCanvasEditor = memo(function EditableCanvasEditor({
   const [edges, setEdges] = useEdgesState<CanvasEdge>(initial.edges);
   const flowStore = useStoreApi<FlowNode, CanvasEdge>();
   const overview = useGpuOverview(gpuOverview, nodes, edges);
-  const { active: overviewActive, scene: overviewScene } = overview;
+  const { active: overviewActive, scene: overviewScene, suspendDom } = overview;
   const visibleEdges = useMemo(
-    () => (overviewActive ? edges.map((edge) => ({ ...edge, hidden: true })) : edges),
-    [edges, overviewActive],
+    () => (suspendDom ? edges.map((edge) => ({ ...edge, hidden: true })) : edges),
+    [edges, suspendDom],
   );
   const dragPositions = useRef(new Map<string, FlowNode["position"]>());
   const [contentNodes, setContentNodes] = useContentNodes(nodes, setNodes);
@@ -646,10 +646,10 @@ const EditableCanvasEditor = memo(function EditableCanvasEditor({
         persistent.length > 0 &&
         !persistent.every((change) => change.type === "position" && change.dragging);
       setNodes((current) =>
-        applyCommittedNodeChanges(committedChanges, current, viewReplacements, overviewActive),
+        applyCommittedNodeChanges(committedChanges, current, viewReplacements, suspendDom),
       );
     },
-    [adjustChanges, collaborationVersion, flowStore, overviewActive, policy, pruneOnChange],
+    [adjustChanges, collaborationVersion, flowStore, policy, pruneOnChange, suspendDom],
   );
   useLayoutEffect(() => {
     nodesRef.current = nodes;
@@ -663,9 +663,9 @@ const EditableCanvasEditor = memo(function EditableCanvasEditor({
         })
       : nodes;
     const display = virtualizeNodes ? projected.map(estimateCanvasNode) : projected;
-    flowStore.getState().setNodes(overviewActive ? projectOverviewNodes(display) : display);
+    flowStore.getState().setNodes(suspendDom ? projectOverviewNodes(display) : display);
     for (const committed of collaborationCommits.current.splice(0)) committed();
-  }, [editable, flowStore, nodes, overviewActive, virtualizeNodes]);
+  }, [editable, flowStore, nodes, suspendDom, virtualizeNodes]);
   useEffect(() => {
     edgesRef.current = edges;
   }, [edges]);
@@ -732,7 +732,7 @@ const EditableCanvasEditor = memo(function EditableCanvasEditor({
       changeSaveRef.current = allowed.some((change) => change.type !== "select");
       setEdges((current) =>
         applyEdgeChanges(
-          overviewActive
+          suspendDom
             ? allowed.map((change) => {
                 if (change.type === "add")
                   return { ...change, item: restoreOverviewHidden(change.item) };
@@ -745,7 +745,7 @@ const EditableCanvasEditor = memo(function EditableCanvasEditor({
         ),
       );
     },
-    [overviewActive, policy, setEdges],
+    [policy, setEdges, suspendDom],
   );
   useEffect(() => {
     if (!hydratedRef.current || !editable) return;
@@ -1523,6 +1523,7 @@ const EditableCanvasEditor = memo(function EditableCanvasEditor({
                                 >
                                   <CanvasFlowSurface
                                     minimap={minimap}
+                                    overviewActive={overviewActive}
                                     onMiniMapInteraction={view?.onLocalViewChange}
                                     minZoom={minZoom}
                                     defaultViewport={openingViewport}
@@ -1614,7 +1615,9 @@ const EditableCanvasEditor = memo(function EditableCanvasEditor({
                                       <Suspense>
                                         <GpuLayer
                                           scene={overviewScene}
-                                          active={overview.requested}
+                                          active={overviewActive}
+                                          draw={overview.draw}
+                                          requested={overview.requested}
                                           gestures={overviewGesture.store}
                                           onReady={overview.onReady}
                                           onError={overview.onError}

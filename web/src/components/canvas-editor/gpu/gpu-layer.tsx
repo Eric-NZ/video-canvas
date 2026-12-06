@@ -4,6 +4,7 @@ import { Application, Container, Graphics, GraphicsPath, Text, WebGLRenderer } f
 import type { CanvasEdge, FlowNode } from "@/types";
 import { isEdgeHighlighted } from "@/utils/canvas/edge-sweep";
 import {
+  clipOverviewGeometry,
   overviewEdgePath,
   overviewGroupBorder,
   visibleOverviewCards,
@@ -17,25 +18,55 @@ import type { OverviewGestureStore } from "./use-overview-gesture";
 
 const CONTENT_REFRESH_MS = 100;
 
-/** PixiJS 颜色使用 sRGB，先解析画布主题的 CSS 色值。 */
-function themePaint(element: HTMLElement, token: string) {
+/** 给绘制范围留出平移和缩放的余量，只在视口移出范围时重新生成图元。 */
+function expandViewport(viewport: OverviewRect): OverviewRect {
+  const { x, y, width, height } = viewport;
+  return { x: x - width / 2, y: y - height / 2, width: width * 2, height: height * 2 };
+}
+
+function containsViewport(bounds: OverviewRect, viewport: OverviewRect) {
+  return (
+    viewport.x >= bounds.x &&
+    viewport.y >= bounds.y &&
+    viewport.x + viewport.width <= bounds.x + bounds.width &&
+    viewport.y + viewport.height <= bounds.y + bounds.height
+  );
+}
+
+/** 每个画布复用同一像素的 2D 缓存，避免首帧反复读取显存。 */
+function createThemeReader(element: HTMLElement) {
   const canvas = document.createElement("canvas");
   canvas.width = canvas.height = 1;
-  const context = canvas.getContext("2d")!;
-  context.fillStyle = getComputedStyle(element).getPropertyValue(token).trim();
-  context.fillRect(0, 0, 1, 1);
-  const [r, g, b, a] = context.getImageData(0, 0, 1, 1).data;
-  return { color: r * 65536 + g * 256 + b, alpha: a / 255 };
-}
-
-function themeColor(element: HTMLElement, token: string) {
-  return themePaint(element, token).color;
-}
-
-function edgePaints(host: HTMLElement) {
-  const beam = themePaint(host, "--beam");
+  const context = canvas.getContext("2d", { willReadFrequently: true })!;
+  const colors = new Map<string, { color: number; alpha: number }>();
+  let styles = getComputedStyle(element);
+  function paint(token: string) {
+    const cached = colors.get(token);
+    if (cached) return cached;
+    context.clearRect(0, 0, 1, 1);
+    context.fillStyle = styles.getPropertyValue(token).trim();
+    context.fillRect(0, 0, 1, 1);
+    const [r, g, b, a] = context.getImageData(0, 0, 1, 1).data;
+    const value = { color: r * 65536 + g * 256 + b, alpha: a / 255 };
+    colors.set(token, value);
+    return value;
+  }
   return {
-    normal: { ...themePaint(host, "--edge"), width: 1 },
+    paint,
+    length: (token: string) => Number.parseFloat(styles.getPropertyValue(token)),
+    refresh: () => {
+      styles = getComputedStyle(element);
+      colors.clear();
+    },
+  };
+}
+
+type ThemePaint = ReturnType<typeof createThemeReader>["paint"];
+
+function edgePaints(paint: ThemePaint) {
+  const beam = paint("--beam");
+  return {
+    normal: { ...paint("--edge"), width: 1 },
     highlighted: { ...beam, alpha: beam.alpha * 0.6, width: 1 },
     selected: { ...beam, width: 2 },
   };
@@ -111,8 +142,8 @@ function dashedGroupPath({ x, y, width, height }: OverviewRect) {
   return path;
 }
 
-function geometry(scene: OverviewScene, host: HTMLElement, paints: ReturnType<typeof edgePaints>) {
-  const border = themeColor(host, "--foreground");
+function geometry(scene: OverviewScene, paint: ThemePaint, paints: ReturnType<typeof edgePaints>) {
+  const border = paint("--foreground").color;
   const groupLayer = new Graphics();
   const groups = new Map<OverviewScene["groups"][number]["color"], OverviewScene["groups"]>();
   for (const group of scene.groups) {
@@ -121,26 +152,21 @@ function geometry(scene: OverviewScene, host: HTMLElement, paints: ReturnType<ty
     else groups.set(group.color, [group]);
   }
   for (const [hue, rectangles] of groups) {
-    const color = hue ? themeColor(host, `--group-${hue}`) : border;
+    const color = hue ? paint(`--group-${hue}`).color : border;
     groupLayer.beginPath();
     for (const rect of rectangles)
       groupLayer.roundRect(rect.x, rect.y, rect.width, rect.height, 24);
     groupLayer.fill({ color, alpha: hue ? 0.16 : 0.08 });
   }
-  const borderPaints = new Map<string, ReturnType<typeof themePaint>>();
   for (const group of scene.groups) {
     const { token, opacity, width } = overviewGroupBorder(group);
-    let paint = borderPaints.get(token);
-    if (!paint) {
-      paint = themePaint(host, token);
-      borderPaints.set(token, paint);
-    }
+    const borderPaint = paint(token);
     groupLayer
       .beginPath()
       .path(dashedGroupPath(group))
       .stroke({
-        color: paint.color,
-        alpha: paint.alpha * opacity,
+        color: borderPaint.color,
+        alpha: borderPaint.alpha * opacity,
         width,
       });
   }
@@ -158,8 +184,8 @@ function geometry(scene: OverviewScene, host: HTMLElement, paints: ReturnType<ty
   for (const rect of scene.cards) {
     if (rect.selected) selection.roundRect(rect.x, rect.y, rect.width, rect.height, 18);
   }
-  cards.fill(themeColor(host, "--card")).stroke({ color: border, alpha: 0.08, width: 1 });
-  selection.stroke({ ...themePaint(host, "--node-ring"), width: 2 });
+  cards.fill(paint("--card").color).stroke({ color: border, alpha: 0.08, width: 1 });
+  selection.stroke({ ...paint("--node-ring"), width: 2 });
 
   const covers = new Container();
   const sceneLayer = new Container();
@@ -172,6 +198,7 @@ function geometry(scene: OverviewScene, host: HTMLElement, paints: ReturnType<ty
 function createScenePainter(app: Application, host: HTMLElement, scheduleDraw: () => void) {
   let current: Container | undefined;
   let sceneDrawn: OverviewScene | undefined;
+  let paintWindow: OverviewRect | undefined;
   let movingIds: ReadonlySet<string> | undefined;
   let lastGesture: OverviewGesture | null = null;
   let movingLayer: Container | undefined;
@@ -181,7 +208,7 @@ function createScenePainter(app: Application, host: HTMLElement, scheduleDraw: (
   let dropHighlight: Graphics | undefined;
   let dropOutlineWidth = 0;
   let dropGlowWidth = 0;
-  let dropGlow: ReturnType<typeof themePaint>;
+  let dropGlow: ReturnType<ThemePaint>;
   let paints: ReturnType<typeof edgePaints>;
   let ring = 0;
   const covers = createOverviewCovers(scheduleDraw);
@@ -192,16 +219,10 @@ function createScenePainter(app: Application, host: HTMLElement, scheduleDraw: (
   let viewportSignature = "";
   let lastContentRefresh = -Infinity;
   let refreshTimer: number | undefined;
-  const colors = new Map<string, number>();
+  let firstVisibleDraw = true;
+  let contentTimer: number | undefined;
+  const { paint, length, refresh } = createThemeReader(host);
   const fontFamily = getComputedStyle(host).fontFamily;
-
-  function labelColor(token: string) {
-    const cached = colors.get(token);
-    if (cached !== undefined) return cached;
-    const color = themeColor(host, token);
-    colors.set(token, color);
-    return color;
-  }
 
   function showLabels(
     scene: OverviewScene,
@@ -224,7 +245,7 @@ function createScenePainter(app: Application, host: HTMLElement, scheduleDraw: (
       const title = new Text({
         text: item.label,
         style: {
-          fill: labelColor(hue ? `--group-${hue}` : "--muted-foreground"),
+          fill: paint(hue ? `--group-${hue}` : "--muted-foreground").color,
           fontFamily,
           fontWeight: "600",
           fontSize: 56,
@@ -241,23 +262,23 @@ function createScenePainter(app: Application, host: HTMLElement, scheduleDraw: (
   function rebuild(
     scene: OverviewScene,
     gesture: Extract<OverviewGesture, { type: "move" }> | undefined,
+    bounds: OverviewRect,
   ) {
     sceneDrawn = scene;
     movingIds = gesture?.ids;
     viewportSignature = "";
     lastContentRefresh = -Infinity;
-    paints = edgePaints(host);
-    ring = labelColor("--node-ring");
-    const styles = getComputedStyle(host);
-    dropOutlineWidth = Number.parseFloat(styles.getPropertyValue("--canvas-group-drop-outline"));
-    dropGlowWidth = Number.parseFloat(styles.getPropertyValue("--canvas-group-drop-glow"));
-    dropGlow = themePaint(host, "--canvas-group-drop-glow-color");
+    paints = edgePaints(paint);
+    ring = paint("--node-ring").color;
+    dropOutlineWidth = length("--canvas-group-drop-outline");
+    dropGlowWidth = length("--canvas-group-drop-glow");
+    dropGlow = paint("--canvas-group-drop-glow-color");
     current?.destroy({ children: true });
     const split = gesture && splitOverviewScene(scene, gesture.ids, gesture.anchors);
-    stillScene = split?.still ?? scene;
+    stillScene = clipOverviewGeometry(split?.still ?? scene, bounds);
     movingScene = split?.moving;
-    still = geometry(stillScene, host, paints);
-    moving = movingScene && geometry(movingScene, host, paints);
+    still = geometry(stillScene, paint, paints);
+    moving = movingScene && geometry(movingScene, paint, paints);
     covers.reset(stillScene.cards, still.covers, movingScene?.cards ?? [], moving?.covers);
     crossing = split?.crossing ?? [];
     crossingGraphics = new Graphics();
@@ -310,11 +331,27 @@ function createScenePainter(app: Application, host: HTMLElement, scheduleDraw: (
     width: number,
     height: number,
     transform: readonly [number, number, number],
+    visible: boolean,
   ) {
     const ids = gesture?.type === "move" ? gesture.ids : undefined;
-    const rebuildScene = sceneDrawn !== scene || movingIds !== ids;
-    if (rebuildScene) rebuild(scene, gesture?.type === "move" ? gesture : undefined);
-    refreshContent(width, height, transform);
+    const [x, y, zoom] = transform;
+    const viewport = { x: -x / zoom, y: -y / zoom, width: width / zoom, height: height / zoom };
+    const bounds =
+      paintWindow && containsViewport(paintWindow, viewport)
+        ? paintWindow
+        : expandViewport(viewport);
+    const rebuildScene = sceneDrawn !== scene || movingIds !== ids || bounds !== paintWindow;
+    paintWindow = bounds;
+    if (rebuildScene) rebuild(scene, gesture?.type === "move" ? gesture : undefined, bounds);
+    if (visible) {
+      /** 首帧先画结构，封面和文字纹理交给下一帧。 */
+      if (firstVisibleDraw) {
+        firstVisibleDraw = false;
+        contentTimer = window.setTimeout(scheduleDraw, 0);
+      } else {
+        refreshContent(width, height, transform);
+      }
+    }
     if (!rebuildScene && gesture === lastGesture) return;
     lastGesture = gesture;
     dropHighlight?.clear();
@@ -355,12 +392,13 @@ function createScenePainter(app: Application, host: HTMLElement, scheduleDraw: (
   return {
     draw,
     refreshTheme: () => {
-      colors.clear();
+      refresh();
       sceneDrawn = undefined;
       scheduleDraw();
     },
     destroy: () => {
       window.clearTimeout(refreshTimer);
+      window.clearTimeout(contentTimer);
       current?.destroy({ children: true });
       covers.destroy();
     },
@@ -369,24 +407,43 @@ function createScenePainter(app: Application, host: HTMLElement, scheduleDraw: (
 
 const noop = () => {};
 
+/** 在 1×1 的画布上预编译图元着色器，避免在切换前额外绘制一遍整图。 */
+function warmGraphics(app: Application) {
+  const sample = new Graphics().rect(0, 0, 1, 1).fill(0xffffff).stroke({ width: 1 });
+  app.stage.addChild(sample);
+  try {
+    app.render();
+  } finally {
+    sample.destroy();
+  }
+}
+
 /** 只在视口、尺寸或图谱变化时绘制。上下文丢失时把显示权还给编辑器。 */
 export default function GpuLayer({
   scene,
   onReady,
   onError,
   active = true,
+  draw = active,
+  requested = active,
   gestures,
 }: {
   scene: OverviewScene;
   onReady: () => void;
   onError: (message: string) => void;
   active?: boolean;
+  /** 预热时允许绘制隐藏的 WebGL 图层。 */
+  draw?: boolean;
+  /** 达到远景阈值，等当前视口的第一帧画好再交接。 */
+  requested?: boolean;
   gestures?: OverviewGestureStore;
 }) {
   const host = useRef<HTMLDivElement>(null);
   const sceneRef = useRef(scene);
   const requestDraw = useRef(noop);
   const activeRef = useRef(active);
+  const drawRef = useRef(draw);
+  const requestedRef = useRef(requested);
   const store = useStoreApi<FlowNode, CanvasEdge>();
   useEffect(() => {
     sceneRef.current = scene;
@@ -394,14 +451,17 @@ export default function GpuLayer({
   }, [scene]);
   useEffect(() => {
     activeRef.current = active;
-    if (active) requestDraw.current();
-  }, [active]);
+    drawRef.current = draw;
+    requestedRef.current = requested;
+    if (draw) requestDraw.current();
+  }, [active, draw, requested]);
   useEffect(() => {
     const element = host.current;
     if (!element) return;
     const app = new Application();
     let stopped = false;
     let ready = false;
+    let warmed = false;
     let frame = 0;
     let painter: ReturnType<typeof createScenePainter> | undefined;
     let unsubscribe: (() => void) | undefined;
@@ -447,9 +507,15 @@ export default function GpuLayer({
         app.canvas.addEventListener("webglcontextlost", contextLost);
         let lastWidth = 0;
         let lastHeight = 0;
-        const draw = () => {
+        const paintFrame = () => {
           frame = 0;
+          if (!drawRef.current) return;
           try {
+            if (!requestedRef.current) {
+              warmGraphics(app);
+              warmed = true;
+              return;
+            }
             const { width, height, transform } = store.getState();
             if (width <= 0 || height <= 0) return;
             if (width !== lastWidth || height !== lastHeight) {
@@ -459,8 +525,16 @@ export default function GpuLayer({
             }
             app.stage.position.set(transform[0], transform[1]);
             app.stage.scale.set(transform[2]);
-            painter?.draw(sceneRef.current, gestures?.getState() ?? null, width, height, transform);
+            painter?.draw(
+              sceneRef.current,
+              gestures?.getState() ?? null,
+              width,
+              height,
+              transform,
+              activeRef.current,
+            );
             app.render();
+            warmed = true;
             if (!ready) {
               ready = true;
               onReady();
@@ -470,7 +544,8 @@ export default function GpuLayer({
           }
         };
         const scheduleDraw = () => {
-          if (!frame && activeRef.current) frame = requestAnimationFrame(draw);
+          if (!frame && drawRef.current && (requestedRef.current || !warmed))
+            frame = requestAnimationFrame(paintFrame);
         };
         requestDraw.current = scheduleDraw;
         painter = createScenePainter(app, element, scheduleDraw);

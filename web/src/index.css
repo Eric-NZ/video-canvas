@@ -445,6 +445,35 @@
   cursor: grabbing;
 }
 
+/* 切换到 GPU 后保留近景组件的尺寸和挂载，画布事件由 GPU 命中逻辑处理。 */
+[data-gpu-overview]
+  :is(
+    .react-flow__nodes,
+    .react-flow__edges,
+    .react-flow__edgelabel-renderer,
+    .react-flow__nodesselection
+  ),
+[data-gpu-overview] .react-flow__node-toolbar:not([data-overview-control]),
+[data-gpu-overview] .react-flow__viewport-portal > :not([data-overview-control]) {
+  opacity: 0;
+  visibility: hidden;
+}
+
+[data-gpu-overview]
+  :is(
+    .react-flow__node,
+    .react-flow__edge,
+    .react-flow__edgelabel-renderer,
+    .react-flow__nodesselection
+  )
+  *,
+[data-gpu-overview] :is(.react-flow__node, .react-flow__edge),
+[data-gpu-overview] .react-flow__node-toolbar:not([data-overview-control]) *,
+[data-gpu-overview] .react-flow__viewport-portal > :not([data-overview-control]) * {
+  visibility: hidden !important;
+  pointer-events: none !important;
+}
+
 /* 选中节点时，连着它的线换成淡一档的品牌色，看得出选中的东西从哪来、往哪去 */
 .react-flow__edge-path.edge-highlighted {
   stroke: color-mix(in oklch, var(--edge-shape-color) 60%, transparent);

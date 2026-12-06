@@ -9,6 +9,7 @@ import {
   overviewMarqueeIds,
 } from "@/components/canvas-editor/gpu/overview-gesture";
 import {
+  clipOverviewGeometry,
   createOverviewScene,
   overviewEdgePath,
   overviewGroupBorder,
@@ -19,6 +20,23 @@ import {
   restoreOverviewHidden,
   visibleOverviewCards,
 } from "@/components/canvas-editor/gpu/overview-scene";
+
+test("远景只准备缓冲区内的卡片与组框，保留两端都在屏外的跨屏连线", () => {
+  const inside = { id: "visible", x: 10, y: 10, width: 20, height: 20 };
+  const left = { ...inside, id: "left", x: -100 };
+  const right = { ...inside, id: "right", x: 200 };
+  const edge = { source: left, target: right, path: "bezier" as const };
+  const visibleGroup = { ...inside, id: "group", label: "在视口内" };
+  const scene = {
+    cards: [inside, left, right],
+    groups: [visibleGroup, { ...right, label: "在视口外" }],
+    lines: [edge],
+  };
+  const rendered = clipOverviewGeometry(scene, { x: 0, y: 0, width: 100, height: 100 });
+  expect(rendered.cards).toEqual([inside]);
+  expect(rendered.groups).toEqual([visibleGroup]);
+  expect(rendered.lines).toEqual([edge]);
+});
 
 test("远景拖动时给节点中心落入的最上层组加描边，整组移动不触发入组", () => {
   const card = { id: "moving", x: 0, y: 0, width: 100, height: 80 };

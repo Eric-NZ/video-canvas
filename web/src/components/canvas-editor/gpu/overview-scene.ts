@@ -180,6 +180,15 @@ export function hitOverviewCard(scene: OverviewScene, point: XYPosition) {
   return scene.cards.findLast((item) => containsPoint(item, point));
 }
 
+/** 只为绘制范围内的卡片和组框生成图元，跨过视口的连线仍需完整绘制。 */
+export function clipOverviewGeometry(scene: OverviewScene, bounds: OverviewRect): OverviewScene {
+  return {
+    cards: visibleOverviewCards(scene.cards, bounds),
+    groups: visibleOverviewCards(scene.groups, bounds),
+    lines: scene.lines,
+  };
+}
+
 export function hitOverviewItem(scene: OverviewScene, point: XYPosition) {
   return (
     hitOverviewCard(scene, point) ?? scene.groups.findLast((item) => containsPoint(item, point))

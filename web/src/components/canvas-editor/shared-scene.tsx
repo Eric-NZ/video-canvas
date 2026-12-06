@@ -61,12 +61,12 @@ function SharedSceneContent({ graph, overlay, embedded, gpuOverview }: SharedSce
   const { screenToFlowPosition } = useReactFlow();
   const displayNodes = useMemo(() => {
     const nodes = virtualizeNodes ? layout.nodes.map(estimateCanvasNode) : layout.nodes;
-    return overview.active ? projectOverviewNodes(nodes) : nodes;
-  }, [layout.nodes, overview.active, virtualizeNodes]);
+    return overview.suspendDom ? projectOverviewNodes(nodes) : nodes;
+  }, [layout.nodes, overview.suspendDom, virtualizeNodes]);
   const displayEdges = useMemo(
     () =>
-      overview.active ? layout.edges.map((edge) => ({ ...edge, hidden: true })) : layout.edges,
-    [layout.edges, overview.active],
+      overview.suspendDom ? layout.edges.map((edge) => ({ ...edge, hidden: true })) : layout.edges,
+    [layout.edges, overview.suspendDom],
   );
   const items = useMemo(() => collectPreviewItems(layout.nodes), [layout.nodes]);
   const [preview, setPreview] = useState<LightboxTarget | null>(null);
@@ -95,6 +95,7 @@ function SharedSceneContent({ graph, overlay, embedded, gpuOverview }: SharedSce
               <NodePreviewProvider value={openPreview}>
                 <CanvasFlowSurface
                   minimap={minimap}
+                  overviewActive={overview.active}
                   nodes={displayNodes}
                   edges={displayEdges}
                   minZoom={overview.minZoom}
@@ -130,7 +131,9 @@ function SharedSceneContent({ graph, overlay, embedded, gpuOverview }: SharedSce
                     <Suspense>
                       <GpuLayer
                         scene={overview.scene}
-                        active={overview.requested}
+                        active={overview.active}
+                        draw={overview.draw}
+                        requested={overview.requested}
                         onReady={overview.onReady}
                         onError={overview.onError}
                       />

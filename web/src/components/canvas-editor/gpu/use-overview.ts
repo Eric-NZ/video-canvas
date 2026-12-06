@@ -3,19 +3,34 @@ import { useStore, useStoreApi } from "@xyflow/react";
 import type { CanvasEdge, FlowNode } from "@/types";
 import { createOverviewScene, nextOverviewDetail, overviewMinimumZoom } from "./overview-scene";
 
+/** 首次缩小时给 WebGL 留出准备帧。 */
+const GPU_PREPARE_ZOOM = 0.25;
+/** 深远景回收 DOM，接近切换区间时提前挂载当前视口。 */
+const DOM_PREPARE_ZOOM = 0.18;
+const DOM_SUSPEND_ZOOM = 0.16;
+
 function subscribeToZoomBand(
   store: ReturnType<typeof useStoreApi<FlowNode, CanvasEdge>>,
   enabled: boolean,
 ) {
-  let low = enabled && nextOverviewDetail(false, store.getState().transform[2]);
+  let phase: "near" | "prepare" | "overview" | "deep" = "near";
+  function updatePhase() {
+    const zoom = store.getState().transform[2];
+    if (nextOverviewDetail(phase === "overview" || phase === "deep", zoom)) {
+      const limit = phase === "deep" ? DOM_PREPARE_ZOOM : DOM_SUSPEND_ZOOM;
+      return zoom < limit ? "deep" : "overview";
+    }
+    return zoom <= GPU_PREPARE_ZOOM ? "prepare" : "near";
+  }
+  if (enabled) phase = updatePhase();
   return {
-    read: () => low,
+    read: () => phase,
     subscribe: (notify: () => void) => {
       if (!enabled) return () => {};
       const update = () => {
-        const next = nextOverviewDetail(low, store.getState().transform[2]);
-        if (next === low) return;
-        low = next;
+        const next = updatePhase();
+        if (next === phase) return;
+        phase = next;
         notify();
       };
       const unsubscribe = store.subscribe((next, previous) => {
@@ -36,10 +51,10 @@ export function useGpuOverview(
   const store = useStoreApi<FlowNode, CanvasEdge>();
   const enabled = !!gpuOverview && nodes.length >= 200;
   const zoomBand = useMemo(() => subscribeToZoomBand(store, enabled), [enabled, store]);
-  const lowZoom = useSyncExternalStore(zoomBand.subscribe, zoomBand.read, zoomBand.read);
+  const phase = useSyncExternalStore(zoomBand.subscribe, zoomBand.read, zoomBand.read);
   const [status, setStatus] = useState<"loading" | "ready" | "failed">("loading");
   const available = enabled && status !== "failed";
-  const requested = available && lowZoom;
+  const requested = available && (phase === "overview" || phase === "deep");
   const active = requested && status === "ready";
   /** 提前准备 GPU 上下文，并在缩放回近景后保留。 */
   const mount = !!gpuOverview && (available || status === "ready");
@@ -71,6 +86,8 @@ export function useGpuOverview(
     scene,
     active,
     requested,
+    draw: requested || (available && phase === "prepare" && status === "loading"),
+    suspendDom: active && phase === "deep",
     minZoom: available ? overviewMinimumZoom(bounds, { width, height }) : undefined,
     onReady,
     onError,

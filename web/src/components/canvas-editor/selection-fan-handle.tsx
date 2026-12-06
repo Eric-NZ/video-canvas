@@ -90,6 +90,7 @@ export function SelectionFanHandle({
   return (
     <>
       <div
+        data-overview-control
         className="absolute top-0 left-0"
         style={{
           transform: `translate(${x}px, ${y}px) scale(${1 / zoom})`,

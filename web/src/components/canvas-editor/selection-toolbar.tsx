@@ -94,6 +94,7 @@ function SelectionFrame({
   return (
     <ViewportPortal>
       <motion.div
+        data-overview-control
         initial={{ opacity: 0 }}
         animate={{ opacity: 1 }}
         transition={{ duration: DURATION.base, ease: EASE_OUT }}
@@ -203,6 +204,7 @@ export function SelectionToolbar({
     <>
       <SelectionFrame ids={ids} onFanOut={onFanOut} />
       <NodeToolbar
+        data-overview-control
         nodeId={ids}
         isVisible
         position={Position.Top}

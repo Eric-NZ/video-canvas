@@ -51,11 +51,14 @@ export function CanvasWorkspace({
 
 export function CanvasFlowSurface({
   minimap,
+  overviewActive,
   onMiniMapInteraction,
   children,
   ...props
 }: ReactFlowProps<FlowNode, CanvasEdge> & {
   minimap: boolean;
+  /** 显示 GPU 图层时，近景元素可以留在 DOM 中待用。 */
+  overviewActive?: boolean;
   onMiniMapInteraction?: () => void;
 }) {
   const background = useSettingsStore((state) => state.background);
@@ -63,6 +66,7 @@ export function CanvasFlowSurface({
   return (
     <ReactFlow
       {...props}
+      data-gpu-overview={overviewActive || undefined}
       proOptions={{ hideAttribution: true }}
       nodeTypes={canvasNodeTypes}
       edgeTypes={canvasEdgeTypes}
