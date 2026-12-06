@@ -12,7 +12,6 @@ import {
   nextOverviewDetail,
   overviewMinimumZoom,
   projectOverviewNodes,
-  resolveOverviewBackend,
   restoreOverviewHidden,
 } from "@/components/canvas-editor/gpu/overview-scene";
 
@@ -49,12 +48,6 @@ test("远景使用组内节点的世界坐标，双击命中卡片并沿用现�
   expect(
     overviewMinimumZoom({ width: 160000, height: 80000 }, { width: 1440, height: 900 }),
   ).toBeLessThan(0.01);
-});
-
-test("个人大画布默认选择 WebGL2，也可指定 WebGPU 或 DOM", () => {
-  expect(resolveOverviewBackend(null)).toBe("webgl2");
-  expect(resolveOverviewBackend("webgpu")).toBe("webgpu");
-  expect(resolveOverviewBackend("dom")).toBeUndefined();
 });
 
 test("低于 20% 进入 GPU 远景，放大到 22% 回近景", () => {

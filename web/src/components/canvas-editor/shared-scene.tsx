@@ -13,7 +13,7 @@ import { CanvasFlowSurface, CanvasWorkspace } from "./canvas-workspace";
 import { NodeExtensionsProvider, type NodeExtensions } from "./extensions";
 import { TextNodeEditor, type TextNodeDraft } from "./text-node-editor";
 import { useLocateNode } from "./use-focus-node";
-import { hitOverviewCard, projectOverviewNodes, type GpuBackend } from "./gpu/overview-scene";
+import { hitOverviewCard, projectOverviewNodes } from "./gpu/overview-scene";
 import { useGpuOverview } from "./gpu/use-overview";
 
 const legacyMediaTargets = new Set(["image", "video", "audio", "character"]);
@@ -42,7 +42,7 @@ export type SharedSceneProps = {
   overlay: (minimap: boolean, setMinimap: (open: boolean) => void) => ReactNode;
   embedded?: boolean;
   /** 协作查看页可启用只读 GPU 远景。 */
-  overviewBackend?: GpuBackend;
+  gpuOverview?: boolean;
 };
 
 export function SharedCanvasScene(props: SharedSceneProps) {
@@ -53,9 +53,9 @@ export function SharedCanvasScene(props: SharedSceneProps) {
   );
 }
 
-function SharedSceneContent({ graph, overlay, embedded, overviewBackend }: SharedSceneProps) {
+function SharedSceneContent({ graph, overlay, embedded, gpuOverview }: SharedSceneProps) {
   const layout = useMemo(() => sharedLayout(graph), [graph]);
-  const overview = useGpuOverview(overviewBackend, layout.nodes, layout.edges);
+  const overview = useGpuOverview(gpuOverview, layout.nodes, layout.edges);
   const { screenToFlowPosition } = useReactFlow();
   const displayNodes = useMemo(
     () => (overview.active ? projectOverviewNodes(layout.nodes) : layout.nodes),
@@ -96,7 +96,7 @@ function SharedSceneContent({ graph, overlay, embedded, overviewBackend }: Share
                   nodes={displayNodes}
                   edges={displayEdges}
                   minZoom={overview.minZoom}
-                  onlyRenderVisibleElements={!!overviewBackend && layout.nodes.length >= 200}
+                  onlyRenderVisibleElements={!!gpuOverview && layout.nodes.length >= 200}
                   defaultViewport={layout.viewport}
                   fitView={embedded}
                   onNodeDoubleClick={(_event, node) => openPreview(node.id)}
@@ -124,11 +124,9 @@ function SharedSceneContent({ graph, overlay, embedded, overviewBackend }: Share
                   disableKeyboardA11y
                   deleteKeyCode={null}
                 />
-                {overview.mount && overviewBackend && overview.scene && (
+                {overview.scene && (
                   <Suspense>
                     <GpuLayer
-                      key={overviewBackend}
-                      backend={overviewBackend}
                       scene={overview.scene}
                       active={overview.requested}
                       onReady={overview.onReady}

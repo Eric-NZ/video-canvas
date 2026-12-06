@@ -1,8 +1,7 @@
 import { useCallback, useState, type ReactNode } from "react";
-import { Link, useLocation, useNavigate, useParams } from "react-router";
+import { Link, useNavigate, useParams } from "react-router";
 import { Button } from "@/components/ui/button";
 import { CanvasEditor } from "@/components/canvas-editor/canvas-editor";
-import { resolveOverviewBackend } from "@/components/canvas-editor/gpu/overview-scene";
 import { CanvasGenerationProgressLayer } from "@/components/canvas-editor/collaboration-presence";
 import { CanvasWorkbench } from "@/components/canvas-workbench/canvas-workbench";
 import { CanvasSessionEnded } from "@/components/canvas-workbench/canvas-session-ended";
@@ -24,7 +23,6 @@ export default function SharedCanvasReader() {
 
 function CanvasReader({ id }: { id: string }) {
   const navigate = useNavigate();
-  const { search } = useLocation();
   const { session, error, refresh } = useSharedCanvasSession(id, () =>
     navigate(back, { replace: true }),
   );
@@ -63,11 +61,7 @@ function CanvasReader({ id }: { id: string }) {
         <CanvasSessionProvider value={session}>
           <CanvasEditor
             graphAdapter={session.graph}
-            overviewBackend={
-              viewer.live && session.state.epoch
-                ? resolveOverviewBackend(new URLSearchParams(search).get("overview"))
-                : undefined
-            }
+            gpuOverview={viewer.live && !!session.state.epoch}
             projectionOverlay={(minimap, setMinimap) => (
               <SharedCanvasWorkbench
                 session={session}

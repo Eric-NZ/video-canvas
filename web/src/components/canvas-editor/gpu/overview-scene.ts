@@ -5,15 +5,6 @@ import { variantUrl } from "@/utils/canvas/media-lod";
 import { nodeFrameSize, resolveNodeAspect, sharedParamAspect } from "@/utils/canvas/node-frame";
 import { CANVAS_MIN_ZOOM } from "../viewport";
 
-/** GPU 预览支持的图形后端。 */
-export type GpuBackend = "webgl2" | "webgpu";
-
-/** URL 可以切换 WebGPU 或显式使用 DOM。 */
-export function resolveOverviewBackend(value: string | null): GpuBackend | undefined {
-  if (value === "dom") return undefined;
-  return value === "webgpu" ? "webgpu" : "webgl2";
-}
-
 /** 使用略高的退出阈值，避免在 20% 附近反复切换渲染层。 */
 export function nextOverviewDetail(inOverview: boolean, zoom: number): boolean {
   return zoom < (inOverview ? 0.22 : 0.2);
@@ -39,8 +30,8 @@ export type OverviewItem = OverviewRect & {
 
 /** 远景显示的普通节点。 */
 export type OverviewCard = OverviewItem & {
-  /** 封面地址或基准图。 */
-  preview?: string | HTMLCanvasElement;
+  /** 封面缩略图地址。 */
+  preview?: string;
 };
 
 /** 独立于 React Flow 的渲染输入。 */

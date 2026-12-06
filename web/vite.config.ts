@@ -7,18 +7,8 @@ import { defineConfig } from "vite";
 const proxyTarget = process.env.VITE_PROXY_TARGET ?? "http://localhost:8080";
 
 // https://vite.dev/config/
-export default defineConfig(({ mode }) => ({
+export default defineConfig({
   plugins: [react(), tailwindcss()],
-  build:
-    mode === "canvas-bench"
-      ? {
-          outDir: "node_modules/.cache/canvas-bench",
-          emptyOutDir: true,
-          rolldownOptions: {
-            input: path.resolve(import.meta.dirname, "./dev/canvas-bench/index.html"),
-          },
-        }
-      : undefined,
   server: {
     proxy: {
       // 开发时 VITE_API_BASE_URL 用相对地址 /api/v1，请求与 WebSocket 都走这条代理，
@@ -34,4 +24,4 @@ export default defineConfig(({ mode }) => ({
       "@": path.resolve(import.meta.dirname, "./src"),
     },
   },
-}));
+});

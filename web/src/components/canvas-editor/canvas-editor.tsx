@@ -142,7 +142,6 @@ import {
   hitOverviewItem,
   projectOverviewNodes,
   restoreOverviewHidden,
-  type GpuBackend,
 } from "./gpu/overview-scene";
 import {
   overviewDragIds,
@@ -256,8 +255,8 @@ function projectCollaborationEdges(
 export type CanvasEditorProps = {
   canvas: CanvasDetailDto;
   graphAdapter: CanvasGraphAdapter;
-  /** 个人画布可通过 URL 选择远景预览后端。 */
-  overviewBackend?: GpuBackend;
+  /** 在大画布缩小时启用 WebGL2 远景。 */
+  gpuOverview?: boolean;
   view?: { onLocalViewChange: () => void; isFollowing: () => boolean };
   /** 打开时本地草稿的对账结果：restored 是已用草稿恢复，conflict 是草稿基于的版本已过期 */
   recovery: Recovery | null;
@@ -313,8 +312,8 @@ type CanvasProjectionProps = {
   graphAdapter: CanvasGraphAdapter;
   /** 只读场景中的工作台布局。 */
   projectionOverlay: SharedSceneProps["overlay"];
-  /** 协作查看页使用的远景后端。 */
-  overviewBackend?: GpuBackend;
+  /** 协作查看页是否启用 WebGL2 远景。 */
+  gpuOverview?: boolean;
 };
 
 /**
@@ -336,7 +335,7 @@ export const CanvasEditor = memo(function CanvasEditor(
         <SharedCanvasScene
           graph={graph}
           overlay={props.projectionOverlay}
-          overviewBackend={props.overviewBackend}
+          gpuOverview={props.gpuOverview}
         />
       )
     );
@@ -347,7 +346,7 @@ export const CanvasEditor = memo(function CanvasEditor(
 const EditableCanvasEditor = memo(function EditableCanvasEditor({
   canvas,
   graphAdapter,
-  overviewBackend,
+  gpuOverview,
   view,
   recovery,
   onConflict,
@@ -378,7 +377,7 @@ const EditableCanvasEditor = memo(function EditableCanvasEditor({
   const [nodes, setNodes] = useState(initial.nodes);
   const [edges, setEdges] = useEdgesState<CanvasEdge>(initial.edges);
   const flowStore = useStoreApi<FlowNode, CanvasEdge>();
-  const overview = useGpuOverview(overviewBackend, nodes, edges);
+  const overview = useGpuOverview(gpuOverview, nodes, edges);
   const { active: overviewActive, scene: overviewScene } = overview;
   const visibleEdges = useMemo(
     () => (overviewActive ? edges.map((edge) => ({ ...edge, hidden: true })) : edges),
@@ -1582,11 +1581,9 @@ const EditableCanvasEditor = memo(function EditableCanvasEditor({
                                       />
                                     )}
                                   </CanvasFlowSurface>
-                                  {overview.mount && overviewBackend && overviewScene && (
+                                  {overviewScene && (
                                     <Suspense>
                                       <GpuLayer
-                                        key={overviewBackend}
-                                        backend={overviewBackend}
                                         scene={overviewScene}
                                         active={overview.requested}
                                         gestures={overviewGesture.store}

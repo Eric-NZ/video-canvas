@@ -47,7 +47,7 @@ test("个人画布裁剪视口外节点，平移后可渲染原先在视口外�
     return null;
   }
   const view = await dom.mount(
-    <MemoryRouter initialEntries={["/canvas/personal-culling?overview=dom"]}>
+    <MemoryRouter initialEntries={["/canvas/personal-culling"]}>
       <ReactFlowProvider>
         <Flow canvas={canvas} recovery={null} onConflict={() => {}} />
         <Probe />

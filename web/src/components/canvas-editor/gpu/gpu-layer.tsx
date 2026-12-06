@@ -1,23 +1,14 @@
 import { useEffect, useRef } from "react";
 import { useStoreApi } from "@xyflow/react";
-import {
-  Application,
-  Container,
-  Graphics,
-  Sprite,
-  Texture,
-  WebGLRenderer,
-  WebGPURenderer,
-} from "pixi.js";
+import { Application, Container, Graphics, Sprite, Texture, WebGLRenderer } from "pixi.js";
 import type { CanvasEdge, FlowNode } from "@/types";
-import type { GpuBackend, OverviewCard, OverviewScene } from "./overview-scene";
+import type { OverviewCard, OverviewScene } from "./overview-scene";
 import { splitOverviewScene, type OverviewGesture } from "./overview-gesture";
 import type { OverviewGestureStore } from "./use-overview-gesture";
 
 const MAX_COVERS = 64;
 const COVER_WIDTH = 96;
 const COVER_HEIGHT = 54;
-type Cover = string | HTMLCanvasElement;
 
 /** PixiJS 颜色使用 sRGB，先解析画布主题的 CSS 色值。 */
 function themeColor(element: HTMLElement, token: string) {
@@ -100,7 +91,7 @@ function createScenePainter(app: Application, host: HTMLElement, scheduleDraw: (
   const border = themeColor(host, "--foreground");
   const ring = themeColor(host, "--node-ring");
   let generation = 0;
-  const textures = new Map<Cover, Texture>();
+  const textures = new Map<string, Texture>();
   const pending = new Map<string, Promise<HTMLCanvasElement | null>>();
 
   function rebuild(
@@ -126,7 +117,7 @@ function createScenePainter(app: Application, host: HTMLElement, scheduleDraw: (
     current.addChild(marquee);
     app.stage.addChild(current);
 
-    const bySource = new Map<Cover, OverviewCard[]>();
+    const bySource = new Map<string, OverviewCard[]>();
     for (const card of scene.cards) {
       const source = card.preview;
       if (!source || card.width <= 28 || card.height <= 28) continue;
@@ -144,7 +135,7 @@ function createScenePainter(app: Application, host: HTMLElement, scheduleDraw: (
       textures.delete(source);
     }
 
-    const add = (source: Cover, image?: HTMLCanvasElement) => {
+    const add = (source: string, image?: HTMLCanvasElement) => {
       if (active !== generation) return;
       const texture = textures.get(source) ?? (image && Texture.from(image, true));
       if (!texture) return;
@@ -160,8 +151,7 @@ function createScenePainter(app: Application, host: HTMLElement, scheduleDraw: (
     };
     const urls: string[] = [];
     for (const source of bySource.keys()) {
-      if (typeof source !== "string") add(source, source);
-      else if (textures.has(source)) add(source);
+      if (textures.has(source)) add(source);
       else urls.push(source);
     }
     let index = 0;
@@ -216,7 +206,6 @@ function createScenePainter(app: Application, host: HTMLElement, scheduleDraw: (
 
   return {
     draw,
-    bytes: () => Array.from(textures.values()).reduce((sum, t) => sum + t.width * t.height * 4, 0),
     destroy: () => {
       generation++;
       current?.destroy({ children: true });
@@ -231,16 +220,14 @@ const noop = () => {};
 
 /** 只在视口、尺寸或图谱变化时绘制。上下文丢失时把显示权还给编辑器。 */
 export default function GpuLayer({
-  backend,
   scene,
   onReady,
   onError,
   active = true,
   gestures,
 }: {
-  backend: GpuBackend;
   scene: OverviewScene;
-  onReady: (bytes: number) => void;
+  onReady: () => void;
   onError: (message: string) => void;
   active?: boolean;
   gestures?: OverviewGestureStore;
@@ -286,7 +273,7 @@ export default function GpuLayer({
     void (async () => {
       try {
         await app.init({
-          preference: [backend === "webgl2" ? "webgl" : "webgpu"],
+          preference: ["webgl"],
           preferWebGLVersion: 2,
           backgroundAlpha: 0,
           resolution: Math.min(window.devicePixelRatio || 1, 2),
@@ -300,20 +287,10 @@ export default function GpuLayer({
           app.destroy({ removeView: true }, { children: true });
           return;
         }
-        if (
-          backend === "webgl2" &&
-          (!(app.renderer instanceof WebGLRenderer) || app.renderer.context.webGLVersion !== 2)
-        )
+        if (!(app.renderer instanceof WebGLRenderer) || app.renderer.context.webGLVersion !== 2)
           throw new Error("当前环境未提供 WebGL2");
-        if (backend === "webgpu" && !(app.renderer instanceof WebGPURenderer))
-          throw new Error("当前环境未提供 WebGPU");
         element.appendChild(app.canvas);
         app.canvas.addEventListener("webglcontextlost", contextLost);
-        if (app.renderer instanceof WebGPURenderer) {
-          void app.renderer.gpu.device.lost.then(() => {
-            if (!stopped) onError("WebGPU 设备连接丢失");
-          });
-        }
         let lastWidth = 0;
         let lastHeight = 0;
         const draw = () => {
@@ -332,7 +309,7 @@ export default function GpuLayer({
             app.render();
             if (!ready) {
               ready = true;
-              onReady(painter?.bytes() ?? 0);
+              onReady();
             }
           } catch (error) {
             if (!stopped) onError(error instanceof Error ? error.message : "GPU 绘制失败");
@@ -361,7 +338,7 @@ export default function GpuLayer({
       stopped = true;
       if (initialized) destroy();
     };
-  }, [backend, gestures, onError, onReady, store]);
+  }, [gestures, onError, onReady, store]);
 
   return (
     <div

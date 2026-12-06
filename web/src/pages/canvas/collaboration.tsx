@@ -1,9 +1,8 @@
 import { ReactFlowProvider } from "@xyflow/react";
 import { useEffect, useLayoutEffect, useMemo, useState } from "react";
-import { Link, Navigate, useLocation, useParams } from "react-router";
+import { Link, Navigate, useParams } from "react-router";
 
 import { CanvasEditor } from "@/components/canvas-editor/canvas-editor";
-import { resolveOverviewBackend } from "@/components/canvas-editor/gpu/overview-scene";
 import { CanvasSessionEnded } from "@/components/canvas-workbench/canvas-session-ended";
 import { Button } from "@/components/ui/button";
 import {
@@ -28,11 +27,10 @@ export default function CollaborationPage() {
 }
 
 function OpenCollaboration({ id }: { id: string }) {
-  const { search } = useLocation();
   const { snapshot, error, retry } = useCanvasCollaborationSnapshot(id);
   const [entranceCancelled, setEntranceCancelled] = useState(false);
   if (snapshot?.role === "viewer")
-    return <Navigate replace to={{ pathname: `/canvas/${snapshot.canvas.id}/reader`, search }} />;
+    return <Navigate replace to={`/canvas/${snapshot.canvas.id}/reader`} />;
   if (!error)
     return (
       <CanvasEntrance
@@ -72,8 +70,6 @@ function CollaborativeWorkspace({
   setEntranceCancelled: (cancelled: boolean) => void;
 }) {
   const shortcuts = useEditableCanvasShortcuts();
-  const { search } = useLocation();
-  const overview = new URLSearchParams(search).get("overview");
   const collaboration = useCanvasCollaboration(snapshot);
   const { role, terminalSession, graph, workbench } = collaboration;
   const termination = terminalSession?.state.termination;
@@ -93,8 +89,7 @@ function CollaborativeWorkspace({
     if (termination || !workbench)
       document.title = canvasPageTitle(role ? graph.title : "画布不可访问");
   }, [graph.title, role, termination, workbench]);
-  if (role === "viewer")
-    return <Navigate replace to={{ pathname: `/canvas/${snapshot.canvas.id}/reader`, search }} />;
+  if (role === "viewer") return <Navigate replace to={`/canvas/${snapshot.canvas.id}/reader`} />;
   if (termination) {
     const owner = snapshot.role === "owner";
     const canvasPath = `/canvas/${encodeURIComponent(snapshot.canvas.id)}`;
@@ -115,7 +110,7 @@ function CollaborativeWorkspace({
       <CanvasEditor
         canvas={snapshot.canvas}
         graphAdapter={graph}
-        overviewBackend={resolveOverviewBackend(overview)}
+        gpuOverview
         view={view}
         recovery={null}
         menuItems={buildAddNodeItems}
