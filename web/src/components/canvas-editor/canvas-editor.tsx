@@ -742,7 +742,7 @@ const EditableCanvasEditor = memo(function EditableCanvasEditor({
     knownTaskIdsRef.current = new Set(taskIds);
     if (fresh) void flush();
   }, [nodes, edges, changed, flush, editable]);
-  const { tool, activeTool, setTool } = useCanvasTool(overviewActive && editable);
+  const { tool, activeTool, setTool } = useCanvasTool();
   const isPanning = activeTool === "pan";
   const localHistory = useCanvasHistory({
     nodes,

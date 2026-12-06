@@ -8,14 +8,16 @@ import { SelectionFanHandle } from "@/components/canvas-editor/selection-fan-han
 import { installDom } from "@/tests/helpers/dom";
 import type { CanvasNode, PendingGroup } from "@/types";
 
-test("近景默认选择，远景默认抓手，缩放后恢复各自选中的工具", async () => {
+test("缩放进出远景时保留当前工具", async () => {
   const dom = await installDom();
   function Tools() {
     const [overview, setOverview] = useState(false);
-    const { tool, activeTool, setTool } = useCanvasTool(overview);
+    const { tool, activeTool, setTool } = useCanvasTool();
     return (
       <>
-        <button onClick={() => setOverview(!overview)}>缩放</button>
+        <button aria-pressed={overview} onClick={() => setOverview(!overview)}>
+          远景
+        </button>
         <button aria-pressed={tool === "select"} onClick={() => setTool("select")}>
           选择
         </button>
@@ -30,18 +32,15 @@ test("近景默认选择，远景默认抓手，缩放后恢复各自选中的�
   const [zoom, select, pan] = container.querySelectorAll("button");
   try {
     expect(select.getAttribute("aria-pressed")).toBe("true");
-    expect(container.querySelector("[data-tool=select]")).not.toBeNull();
     await dom.click(zoom);
-    expect(pan.getAttribute("aria-pressed")).toBe("true");
-    expect(container.querySelector("[data-tool=pan]")).not.toBeNull();
-    await dom.click(select);
+    expect(zoom.getAttribute("aria-pressed")).toBe("true");
+    expect(select.getAttribute("aria-pressed")).toBe("true");
     expect(container.querySelector("[data-tool=select]")).not.toBeNull();
-    await dom.click(zoom);
     await dom.click(pan);
     await dom.click(zoom);
-    expect(select.getAttribute("aria-pressed")).toBe("true");
-    await dom.click(zoom);
+    expect(zoom.getAttribute("aria-pressed")).toBe("false");
     expect(pan.getAttribute("aria-pressed")).toBe("true");
+    expect(container.querySelector("[data-tool=pan]")).not.toBeNull();
   } finally {
     await unmount();
     dom.restore();
