@@ -37,6 +37,7 @@ import { DURATION, EASE_OUT } from "@/lib/motion";
 import type { CanvasEdge, CanvasNode, FlowNode, PendingGroup } from "@/types";
 import { arrangeNodes, type ArrangeMode } from "@/utils/canvas/arrange";
 import { absolutePosition, isGroupNode, localizePositions } from "@/utils/canvas/group";
+import { canvasNodeSize } from "@/utils/canvas/node-frame";
 
 import { animatePositions } from "./arrange-animation";
 import { MOD } from "./keys";
@@ -65,12 +66,16 @@ const boundsKey = (state: ReactFlowState) => {
   let x1 = -Infinity;
   let y1 = -Infinity;
   for (const node of state.nodeLookup.values()) {
-    if (!node.selected) continue;
+    if (!node.selected || node.type === "group") continue;
+    const { width, height } = canvasNodeSize({
+      ...(node.internals.userNode as CanvasNode),
+      measured: node.measured,
+    });
     const { x, y } = node.internals.positionAbsolute;
     x0 = Math.min(x0, x);
     y0 = Math.min(y0, y);
-    x1 = Math.max(x1, x + (node.measured.width ?? 0));
-    y1 = Math.max(y1, y + (node.measured.height ?? 0));
+    x1 = Math.max(x1, x + width);
+    y1 = Math.max(y1, y + height);
   }
   return Number.isFinite(x0) ? [x0, y0, x1, y1].map(Math.round).join(",") : "";
 };

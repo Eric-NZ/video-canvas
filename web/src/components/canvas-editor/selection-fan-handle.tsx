@@ -7,6 +7,7 @@ import { motion } from "motion/react";
 import { PendingFanLines } from "@/components/canvas";
 import { DURATION, EASE_OUT } from "@/lib/motion";
 import type { CanvasEdge, CanvasNode, PendingGroup } from "@/types";
+import { canvasNodeSize } from "@/utils/canvas/node-frame";
 
 /** 把手中心离选框右边缘的距离，屏幕像素（不随缩放变） */
 const GAP = 30;
@@ -42,8 +43,8 @@ export function SelectionFanHandle({
   const exits = () =>
     ids.flatMap((id) => {
       const node = getInternalNode(id);
-      const { width, height } = node?.measured ?? {};
-      if (!node || !width || !height) return [];
+      if (!node) return [];
+      const { width, height } = canvasNodeSize(node);
       const { x: nodeX, y: nodeY } = node.internals.positionAbsolute;
       return [flowToScreenPosition({ x: nodeX + width, y: nodeY + height / 2 })];
     });

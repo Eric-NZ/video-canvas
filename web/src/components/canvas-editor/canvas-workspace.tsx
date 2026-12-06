@@ -1,5 +1,4 @@
 import { MiniMap, ReactFlow, type ReactFlowProps } from "@xyflow/react";
-import "@xyflow/react/dist/style.css";
 import { useMemo, type ComponentProps, type ReactNode } from "react";
 
 import { CanvasBackgroundLayer } from "@/components/canvas/canvas-background";

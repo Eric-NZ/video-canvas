@@ -742,7 +742,7 @@ const EditableCanvasEditor = memo(function EditableCanvasEditor({
     knownTaskIdsRef.current = new Set(taskIds);
     if (fresh) void flush();
   }, [nodes, edges, changed, flush, editable]);
-  const { tool, activeTool, setTool } = useCanvasTool();
+  const { tool, activeTool, setTool } = useCanvasTool(overviewActive && editable);
   const isPanning = activeTool === "pan";
   const localHistory = useCanvasHistory({
     nodes,
@@ -994,12 +994,12 @@ const EditableCanvasEditor = memo(function EditableCanvasEditor({
     },
   });
   const onOverviewClick = (event: React.MouseEvent) => {
+    if (!editable || !overviewScene || !(event.target as Element).matches(".react-flow__pane"))
+      return;
     if (overviewGesture.ignoreClick()) {
       event.stopPropagation();
       return;
     }
-    if (!editable || !overviewScene || !(event.target as Element).closest(".react-flow__pane"))
-      return;
     const item = hitOverviewItem(
       overviewScene,
       overviewWorldPoint({ x: event.clientX, y: event.clientY }),
@@ -1084,8 +1084,8 @@ const EditableCanvasEditor = memo(function EditableCanvasEditor({
   );
   const onOverviewDoubleClick = (event: React.MouseEvent) => {
     if (isPanning || overviewGesture.ignoreClick() || !overviewScene) return;
-    const pane = (event.target as Element).closest(".react-flow__pane");
-    if (!pane) return;
+    const pane = event.target as Element;
+    if (!pane.matches(".react-flow__pane")) return;
     const item = hitOverviewItem(
       overviewScene,
       overviewWorldPoint({ x: event.clientX, y: event.clientY }),
@@ -1577,9 +1577,8 @@ const EditableCanvasEditor = memo(function EditableCanvasEditor({
                                     deleteKeyCode={!editable ? null : undefined}
                                     // 箭头：左键框选，画布只让中键拖；抓手：左键即拖画布，节点不可拖。
                                     // 只读预览没有框选，左键直接拖画布，看长图更顺手
-                                    panOnDrag={
-                                      overviewActive || !editable || isPanning ? true : [1]
-                                    }
+                                    panOnDrag={!editable || isPanning ? true : [1]}
+                                    /** 远景用 GPU 场景命中测试框选。 */
                                     selectionOnDrag={!overviewActive && !isPanning && editable}
                                     selectionKeyCode={overviewActive ? null : undefined}
                                     // 框选相交即选中，不要求完整包住

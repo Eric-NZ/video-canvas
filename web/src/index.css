@@ -2,6 +2,7 @@
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
 @import "@fontsource-variable/geist";
+@import "@xyflow/react/dist/style.css" layer(base);
 
 @custom-variant dark (&:is(.dark *));
 
@@ -378,8 +379,6 @@
 }
 
 @layer base {
-  @import "@xyflow/react/dist/style.css";
-
   * {
     @apply border-border outline-ring/50;
   }
@@ -428,7 +427,10 @@
 /* 光标工具：箭头（select）负责选中与框选，抓手（pan）负责拖动画布。
    xyflow 自带的光标是按「能不能拖」推导的，这里按当前工具统一覆盖；
    同样放在 @layer 之外，未分层样式优先级高于 base 层。 */
-[data-tool="select"] .react-flow__pane {
+[data-tool="select"] .react-flow__pane,
+[data-tool="select"] .react-flow__node:not(.dragging),
+[data-tool="select"] .react-flow__edge.selectable,
+[data-tool="select"] .react-flow__nodesselection-rect {
   cursor: default;
 }
 

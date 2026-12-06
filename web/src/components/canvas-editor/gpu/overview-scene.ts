@@ -3,7 +3,7 @@ import type { CanvasEdge, FlowNode, GroupHue } from "@/types";
 import { GROUP_MIN, isGroupNode } from "@/utils/canvas/group";
 import { canvasEdgePath } from "@/utils/canvas/edge-path";
 import { variantUrl } from "@/utils/canvas/media-lod";
-import { nodeFrameSize, resolveNodeAspect, sharedParamAspect } from "@/utils/canvas/node-frame";
+import { canvasNodeSize } from "@/utils/canvas/node-frame";
 import { CANVAS_MIN_ZOOM } from "../viewport";
 
 /** 使用略高的退出阈值，避免在 20% 附近反复切换渲染层。 */
@@ -109,23 +109,18 @@ export function createOverviewScene(nodes: FlowNode[], edges: CanvasEdge[]): Ove
       x: node.position.x + (parent?.position.x ?? 0),
       y: node.position.y + (parent?.position.y ?? 0),
     };
-    const fallback = isGroupNode(node)
-      ? GROUP_MIN
-      : nodeFrameSize(
-          resolveNodeAspect({
-            measured: null,
-            declared: node.data.mediaAspect,
-            selected: sharedParamAspect(node.data),
-            mediaType: node.data.mediaType,
-          }),
-        );
+    const size = isGroupNode(node)
+      ? {
+          width: node.measured?.width || node.width || GROUP_MIN.width,
+          height: node.measured?.height || node.height || GROUP_MIN.height,
+        }
+      : canvasNodeSize(node);
     const rect = {
       id: node.id,
       parentId: node.parentId,
       selected: node.selected,
       ...position,
-      width: node.measured?.width || node.width || fallback.width,
-      height: node.measured?.height || node.height || fallback.height,
+      ...size,
     };
     rectangles.set(node.id, rect);
     if (isGroupNode(node)) {

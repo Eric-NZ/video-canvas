@@ -76,11 +76,11 @@ export function useOverviewGesture({
     if (!enabled || !scene || press.current || event.button !== 0 || event.pointerType === "touch")
       return;
     suppressClick.current = false;
-    if (!(event.target as Element).closest(".react-flow__pane")) return;
+    /** GPU 节点的事件落在 pane 本身，pane 内的控件各自处理事件。 */
+    if (!(event.target as Element).matches(".react-flow__pane")) return;
     const screen = screenPoint(event);
     const origin = toWorld(screen);
     const item = hitOverviewItem(scene, origin);
-    if (!item && !event.shiftKey) return;
     event.preventDefault();
     event.stopPropagation();
     press.current = {
