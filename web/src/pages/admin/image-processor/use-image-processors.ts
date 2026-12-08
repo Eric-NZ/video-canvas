@@ -1,3 +1,4 @@
+import { startEffectRequest } from "@/utils/requests/start-effect-request";
 import { useCallback, useEffect, useState } from "react";
 
 import {
@@ -54,7 +55,7 @@ export function useImageProcessors() {
     }
   }, [aliveRef]);
   useEffect(() => {
-    void loadAux();
+    return startEffectRequest(loadAux);
   }, [loadAux]);
 
   const { reload: reloadList } = list;

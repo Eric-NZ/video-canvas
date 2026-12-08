@@ -168,7 +168,7 @@ export function foldText(
 
 /** 12 -> 「12ms」，1500 -> 「1.5s」 */
 export function formatDuration(ms: number | null | undefined): string {
-  if (ms == null || !Number.isFinite(ms)) return "-";
+  if (ms === null || ms === undefined || !Number.isFinite(ms)) return "-";
   return ms < 1000 ? `${Math.round(ms)}ms` : `${(ms / 1000).toFixed(ms < 10_000 ? 2 : 1)}s`;
 }
 
@@ -181,7 +181,8 @@ export const maxStepDuration = (view: TraceView) =>
 
 /** 耗时条宽度百分比：相对最长步骤；耗时未知或最长为 0 时为 0，有耗时的至少留 2% 让条可见 */
 export function durationPercent(durationMs: number | null | undefined, maxMs: number): number {
-  if (durationMs == null || !Number.isFinite(durationMs) || maxMs <= 0) return 0;
+  if (durationMs === null || durationMs === undefined || !Number.isFinite(durationMs) || maxMs <= 0)
+    return 0;
   if (durationMs <= 0) return 0;
   return Math.min(100, Math.max(2, Math.round((durationMs / maxMs) * 100)));
 }

@@ -108,27 +108,27 @@ export default function ChannelsPage() {
     );
   }, [hasTransient, location.key, setSearchParams]);
 
-  // 深链里的渠道已经不存在（被删了）：提示一次
-  useEffect(() => {
-    if (!linkedChannel || channelsStatus !== "ready") return;
-    if (!channels.some((channel) => channel.key === linkedChannel)) {
-      toast.error(`渠道 ${linkedChannel} 不存在`);
-    }
+  const [missingLink, setMissingLink] = useState<{ message: string }>();
+  if (linkedChannel && channelsStatus === "ready") {
+    if (!channels.some((channel) => channel.key === linkedChannel))
+      setMissingLink({ message: `渠道 ${linkedChannel} 不存在` });
     setLinkedChannel(null);
-  }, [linkedChannel, channels, channelsStatus]);
+  }
 
   // 深链里只有模型 key：用模型清单反查它的渠道
-  useEffect(() => {
-    if (!deepLink?.resolving || modelCounts.status === "loading") return;
+  if (deepLink?.resolving && modelCounts.status !== "loading") {
     const hit = modelCounts.models.find((model) => model.key === deepLink.model);
     if (hit?.channel) {
       setWanted(hit.channel);
       setDeepLink({ ...deepLink, resolving: false });
     } else {
-      toast.error(`模型 ${deepLink.model} 不存在`);
+      setMissingLink({ message: `模型 ${deepLink.model} 不存在` });
       setDeepLink(null);
     }
-  }, [deepLink, modelCounts.models, modelCounts.status]);
+  }
+  useEffect(() => {
+    if (missingLink) toast.error(missingLink.message);
+  }, [missingLink]);
 
   const selectedKey = pickSelectedChannel(channels, wanted);
   const channel = channels.find((item) => item.key === selectedKey) ?? null;

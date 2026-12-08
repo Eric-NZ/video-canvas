@@ -7,7 +7,7 @@ import {
   createVirtualHuman,
   VIRTUAL_HUMAN_MAX_IMAGES,
 } from "@/api/virtual-human";
-import type { VirtualHumanDto } from "@/api/virtual-human/type";
+import type { FilingChannelOption, VirtualHumanDto } from "@/api/virtual-human/type";
 import { AssetCover } from "@/components/assets/asset-card";
 import { DialogSession } from "@/components/dialog-session";
 import { Segmented } from "@/components/home/segmented";
@@ -26,7 +26,6 @@ import { validateHumanName } from "@/utils/virtual-human/virtual-human";
 import { defaultFilingName } from "@/utils/virtual-human/filing-batch";
 
 /** 加入方式：新建一个真人，或加到已有真人下面 */
-import type { FilingChannelOption } from "@/api/virtual-human/type";
 import { FilingChannelPicker } from "./filing-channel-picker";
 
 type EnrollMode = "new" | "existing";

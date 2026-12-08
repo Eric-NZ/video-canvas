@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useStateForScope } from "@/hooks/use-state-for-scope";
+import { startEffectRequest } from "@/utils/requests/start-effect-request";
 
 import { testChannelFiling } from "@/api/admin/ai";
 import type {
@@ -377,9 +379,13 @@ function useFilingGroupVerification({
   keysSet: boolean;
   autoVerify: boolean;
 }) {
-  const [result, setResult] = useState<ChannelFilingTestResult>();
-  const [error, setError] = useState("");
-  const [testing, setTesting] = useState(false);
+  const scope = [channelKey, baseUrl, project, groupId, access, secret, filingEnabled, keysSet];
+  const [result, setResult] = useStateForScope<ChannelFilingTestResult | undefined>(
+    scope,
+    undefined,
+  );
+  const [error, setError] = useStateForScope(scope, "");
+  const [testing, setTesting] = useStateForScope(scope, false);
   const request = useRef(0);
   const verify = useCallback(async () => {
     const id = ++request.current;
@@ -400,19 +406,16 @@ function useFilingGroupVerification({
     } finally {
       if (id === request.current) setTesting(false);
     }
-  }, [channelKey, baseUrl, project, groupId, access, secret]);
+  }, [channelKey, baseUrl, project, groupId, access, secret, setResult, setError, setTesting]);
 
   useLayoutEffect(() => {
-    setResult(undefined);
-    setError("");
-    setTesting(false);
     return () => {
       request.current += 1;
     };
   }, [verify, filingEnabled, keysSet]);
 
   useEffect(() => {
-    if (autoVerify) void verify();
+    if (autoVerify) return startEffectRequest(verify);
   }, [autoVerify, verify]);
 
   return { result, error, testing, verify };

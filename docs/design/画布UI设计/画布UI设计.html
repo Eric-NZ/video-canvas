@@ -512,6 +512,7 @@
 <li><strong>整理布局</strong>：有横向、纵向、网格三种排列，以选区左上角为起点，用 260ms 缓动移到新位置；整个过程在撤销栈里只算一步。</li>
 <li><strong>打组</strong>：见 <a class="xref" href="#s6-10">6.10</a>。<strong class="tag chg">变更：原为</strong>&quot;放到二期&quot;。</li>
 <li><strong>批量高清</strong>：要先有超分模型，放到二期。</li>
+<li><strong>批量下载</strong>可将选区内已采用的图片和视频原文件打包成 ZIP。<a href="批量下载原型.html">打开批量下载原型</a>。</li>
 </ul>
 </div><aside class="notes"><div class="note k-note"><b>注</b><p>底框跟着画布缩放，但右侧的「+」大小不随缩放变化：它是屏幕空间的控件，要保证任何缩放下都点得到。</p></div></aside></div><div class="sub" id="s6-7"><div class="main"><h3>6.7 引用条与 @ 引用<a class="anc" href="#s6-7" aria-label="本节链接">#</a></h3>
 <p><strong>问题</strong>：节点引用了哪些上游，原来只有图片 / 视频的面板里看得到，而且音频、文本上游不显示；写提示词时也没法指明&quot;这句话说的是哪张图&quot;。用户只能对着连线猜。</p>

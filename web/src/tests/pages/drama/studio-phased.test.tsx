@@ -1,3 +1,4 @@
+import type { DramaWorkspaceContext as DramaWorkspaceContextType } from "@/pages/drama/workspace/context";
 import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
 
 import { installDom, type DomEnv } from "@/tests/helpers/dom";
@@ -12,7 +13,7 @@ import type { DramaWorkspace } from "@/pages/drama/workspace/use-workspace";
 
 let dom: DomEnv;
 let StudioView: typeof StudioViewType;
-let Context: typeof import("@/pages/drama/workspace/context").DramaWorkspaceContext;
+let Context: typeof DramaWorkspaceContextType;
 beforeAll(async () => {
   dom = await installDom();
   // 当成宽屏：三栏（资产库 / 预览 / 编辑）都显示

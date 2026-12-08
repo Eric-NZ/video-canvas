@@ -4,6 +4,7 @@ import { cutExportBody } from "@/api/canvas/cut-export";
 import { canLinkNodes } from "@/utils/canvas/link-rule";
 import { deserializeGraph, serializeGraph } from "@/utils/canvas/canvas-persistence";
 import { placeCutExport } from "@/utils/canvas/cut-export";
+import { resolveCutExportTimeline } from "@/utils/canvas/cut-timeline";
 import type { CanvasNode } from "@/types";
 
 test("导出保留裁剪和字幕，且只传素材编号", () => {
@@ -30,6 +31,53 @@ test("导出保留裁剪和字幕，且只传素材编号", () => {
     out_ms: 5000,
   });
   expect(JSON.stringify(payload)).not.toContain("/files/");
+});
+
+test("导出使用跟随片段的当前采用，保留固定片段和原草稿", () => {
+  const timeline = emptyTimeline();
+  const clip = { ...textClip(0), type: "video" as const, text: null };
+  timeline.tracks[2].clips = [
+    { ...clip, host: { assetId: "42", followNodeId: "video" } },
+    { ...clip, host: { assetId: "42" } },
+  ];
+  const result = resolveCutExportTimeline(timeline, () => ({
+    kind: "video",
+    label: "镜头",
+    activeOutputId: "selected",
+    importedOutputs: [
+      { id: "selected", src: "/new.mp4", mediaType: "video", assetId: "53", createdAt: 1 },
+    ],
+  }));
+  expect(result).not.toBeNull();
+  const clips = cutExportBody("cut", result!).tracks[2].clips;
+  expect(clips.map((item) => item.asset_id)).toEqual([53, 42]);
+  expect(timeline.tracks[2].clips[0].host).toEqual({ assetId: "42", followNodeId: "video" });
+  expect(
+    resolveCutExportTimeline(timeline, () => ({
+      kind: "video",
+      label: "镜头",
+      outputSelection: "none",
+    })),
+  ).toBeNull();
+  expect(resolveCutExportTimeline(timeline, () => undefined)).toBeNull();
+});
+
+test("导出不解析隐藏叠加轨的跟随素材，重新显示后仍会校验", () => {
+  const timeline = emptyTimeline();
+  const overlay = timeline.tracks.find((track) => track.kind === "overlay")!;
+  overlay.hidden = true;
+  overlay.clips = [
+    { ...textClip(0), type: "video", text: null, host: { followNodeId: "unavailable" } },
+  ];
+  const result = resolveCutExportTimeline(timeline, () => undefined);
+  expect(result).not.toBeNull();
+  expect(
+    cutExportBody("cut", result!).tracks.find((track) => track.id === overlay.id)?.clips,
+  ).toEqual([]);
+  expect(overlay.clips).toHaveLength(1);
+  overlay.hidden = false;
+  overlay.muted = true;
+  expect(resolveCutExportTimeline(timeline, () => undefined)).toBeNull();
 });
 
 test("成片作为可播放的独立节点放在剪辑右侧，并连接来源", () => {

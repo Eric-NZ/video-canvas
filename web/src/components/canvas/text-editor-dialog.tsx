@@ -202,6 +202,7 @@ export function TextEditorPane({
   className?: string;
 }) {
   const editor = useEditor({
+    immediatelyRender: false,
     extensions: TEXT_EDITOR_EXTENSIONS,
     content: text,
     contentType: "markdown",

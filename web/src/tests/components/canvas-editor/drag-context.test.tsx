@@ -13,6 +13,7 @@ import {
 } from "@/components/canvas-workbench/canvas-session";
 import type { CollaborationWorkbenchConnection } from "@/hooks/use-canvas-collaboration";
 import { installStaticMotionDom } from "@/tests/helpers/dom";
+import { useAgentSettings } from "@/store/agent-settings";
 import type { CanvasEdge, CanvasNode, FlowNode } from "@/types";
 import service from "@/utils/requests/service";
 import { CanvasRoomPresence } from "@/utils/ws/canvas-presence";
@@ -46,6 +47,8 @@ const canvas: CanvasDetailDto = {
 
 async function mountEditor(mode: "personal" | "collaboration", withAssetList = false) {
   const dom = await installStaticMotionDom();
+  const { pet, patchPet } = useAgentSettings.getState();
+  patchPet({ mode: "hidden" });
   const get = spyOn(service, "get").mockImplementation(async (url) => {
     if (url.includes("/mentions") || url === "/virtual-humans") return { items: [] };
     if (url.endsWith("/comments")) return { comments: [], usernames: {} };
@@ -258,6 +261,7 @@ async function mountEditor(mode: "personal" | "collaboration", withAssetList = f
       await dom.flush();
       canvasNodeTypes.canvas = NodeView;
       get.mockRestore();
+      patchPet(pet);
       dom.restore();
     },
   };

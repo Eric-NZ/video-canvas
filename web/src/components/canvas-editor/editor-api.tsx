@@ -12,6 +12,7 @@ import type { FlowNode, NodeKind } from "@/types";
 import type { SettingModelGroup } from "@/components/setting";
 import type { CanvasGraphAdapter } from "./graph-adapter";
 import type { CanvasSession } from "@/components/canvas-workbench/canvas-session";
+import { SelectionFilingProvider } from "./selection-filing";
 
 /**
  * 编辑器对外的命令。引用稳定，读的永远是画布当前的数据，不另存一份。
@@ -97,7 +98,7 @@ export function CanvasEditorProviders({
   return (
     <CanvasEditorApiProvider value={api}>
       <CanvasEditorNodesContext.Provider value={store}>
-        {children}
+        <SelectionFilingProvider enabled={!api.readOnly}>{children}</SelectionFilingProvider>
       </CanvasEditorNodesContext.Provider>
     </CanvasEditorApiProvider>
   );

@@ -130,6 +130,7 @@ export async function installDom(): Promise<DomEnv> {
   const { createRoot } = await import("react-dom/client");
 
   const restore = () => {
+    win.close();
     for (const [key, desc] of Object.entries(saved)) {
       if (desc) Object.defineProperty(g, key, desc);
       else delete g[key];

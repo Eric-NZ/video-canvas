@@ -397,7 +397,7 @@ export function AgentEditor({
   });
 
   const editor = useEditor({
-    immediatelyRender: true,
+    immediatelyRender: false,
     extensions: [
       Document,
       Paragraph,

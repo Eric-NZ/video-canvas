@@ -1,3 +1,4 @@
+import { startEffectRequest } from "@/utils/requests/start-effect-request";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { getAgentSkills } from "@/api/agent/skill";
@@ -26,7 +27,7 @@ export function useSkillCatalog(open: boolean) {
     }
   }, []);
   useEffect(() => {
-    if (open) void load();
+    if (open) return startEffectRequest(() => void load());
   }, [open, load]);
   return { skills, status, reload: load };
 }

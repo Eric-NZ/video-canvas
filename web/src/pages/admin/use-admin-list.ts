@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useStateForScope } from "@/hooks/use-state-for-scope";
 import { useSearchParams } from "react-router";
 
 import {
@@ -43,7 +44,6 @@ export function useAdminList<T, R extends AdminPageResult<T> = AdminPageResult<T
   const [pageSize, setPageSizeState] = useState(ADMIN_PAGE_SIZE);
   const [result, setResult] = useState<R | null>(null);
   const [state, setState] = useState<LoadStatus>("loading");
-  const [refreshing, setRefreshing] = useState(false);
   const [version, setVersion] = useState(0);
   const seq = useRef(0);
   const fetcherRef = useRef(fetcher);
@@ -53,10 +53,10 @@ export function useAdminList<T, R extends AdminPageResult<T> = AdminPageResult<T
 
   // 请求只依赖这个字符串：参数没变就不重发
   const queryKey = JSON.stringify(toListQuery(list, pageSize));
+  const [refreshing, setRefreshing] = useStateForScope([queryKey, version], true);
 
   useEffect(() => {
     const mine = ++seq.current;
-    setRefreshing(true);
     fetcherRef
       .current(JSON.parse(queryKey) as Record<string, string | number>)
       .then((next) => {
@@ -71,7 +71,10 @@ export function useAdminList<T, R extends AdminPageResult<T> = AdminPageResult<T
       .finally(() => {
         if (mine === seq.current) setRefreshing(false);
       });
-  }, [queryKey, version]);
+    return () => {
+      seq.current += 1;
+    };
+  }, [queryKey, version, setRefreshing]);
 
   const setParam = useCallback(
     (key: string, value: string | null) =>
@@ -133,8 +136,7 @@ export function useAdminList<T, R extends AdminPageResult<T> = AdminPageResult<T
  * @param committed 已生效的搜索词（来自 URL）
  */
 export function useDebouncedSearch(committed: string, onCommit: (value: string) => void) {
-  const [input, setInput] = useState(committed);
-  useEffect(() => setInput(committed), [committed]);
+  const [input, setInput] = useStateForScope([committed], committed);
   useEffect(() => {
     if (input === committed) return;
     const timer = setTimeout(() => onCommit(input), SEARCH_DEBOUNCE_MS);

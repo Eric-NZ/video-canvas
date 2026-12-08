@@ -1,51 +1,14 @@
-import { useEffect } from "react";
+import { useEffect, type ComponentType } from "react";
 import { createBrowserRouter, Navigate, Outlet, useLocation } from "react-router";
 
-import SharedCanvasReader from "@/pages/canvas/shared-reader";
-import CollaborationPage from "@/pages/canvas/collaboration";
 import { DialogHost } from "@/components/dialog-host";
 import { WsRuntime } from "@/components/ws-runtime";
-import AdminLayout from "@/pages/admin/layout";
-import ChannelsPage from "@/pages/admin/ai/channels";
-import DramaPresetsPage from "@/pages/admin/drama-presets";
 import { channelsPagePath, legacyModelsRedirect } from "@/utils/admin/channel-route";
-import PluginsPage from "@/pages/admin/ai/plugins";
-import ImageProcessorPage from "@/pages/admin/image-processor";
-import AgentRunsPage from "@/pages/admin/agent-runs";
-import AgentSkillsPage from "@/pages/admin/agent-skills";
-import SkillDetailRedirect from "@/pages/admin/agent-skills/skill-detail";
-import AgentStepsPage from "@/pages/admin/agent-steps";
-import AgentTokensPage from "@/pages/admin/agent-tokens";
-import StoragePage from "@/pages/admin/storage";
-import UsersPage from "@/pages/admin/users";
-import PaymentAdminPage from "@/pages/admin/payment";
-import UsagePage from "@/pages/admin/usage";
-import AuditsPage from "@/pages/admin/logs";
-import EmailSettingsPage from "@/pages/admin/settings/email-settings";
-import ShowcaseSettingsPage from "@/pages/admin/settings/showcase";
-import AnnouncementsSettingsPage from "@/pages/admin/settings/announcements";
-import PricingSettingsPage from "@/pages/admin/settings/pricing-settings";
-import RegisterSettingsPage from "@/pages/admin/settings/register-settings";
-import VersionSettingsPage from "@/pages/admin/settings/version-settings";
-import Assets from "@/pages/assets";
-import Canvas from "@/pages/canvas";
-import CanvasList from "@/pages/home/canvas-list";
-import Conversation from "@/pages/conversation";
-import DramaList from "@/pages/drama";
-import DramaStudio from "@/pages/drama/studio";
-import DramaWorkspace from "@/pages/drama/workspace";
-import Home from "@/pages/home";
 import HomeLayout from "@/pages/home/layout";
 import Login from "@/pages/login";
-import MarketingDetail from "@/pages/marketing/detail";
-import MarketingList from "@/pages/marketing";
 import PayReturn from "@/pages/pay/return";
-import Profile from "@/pages/profile";
 import { useMeStore } from "@/store/me";
 import { getToken } from "@/utils/storage/token";
-import CLIPage from "@/pages/cli";
-import CLIDocsPage from "@/pages/cli/docs";
-import CLIAuthorize from "@/pages/cli/authorize";
 
 /**
  * 旧的模型页地址：模型管理已并入渠道与模型主从页，保留 ?channel= / ?model= / ?test= 查询串，
@@ -89,9 +52,18 @@ function RootLayout() {
   );
 }
 
+function page(load: () => Promise<{ default: ComponentType }>) {
+  return async () => ({ Component: (await load()).default });
+}
+
 export const router = createBrowserRouter([
   {
     element: <RootLayout />,
+    hydrateFallbackElement: (
+      <div role="status" className="grid min-h-dvh place-items-center">
+        正在加载…
+      </div>
+    ),
     children: [
       {
         path: "/login",
@@ -108,24 +80,24 @@ export const router = createBrowserRouter([
           /** 命令行登录的确认页：授权的就是当前账号，所以要登录；未登录会带着 ?code= 跳去登录再回来 */
           {
             path: "/cli/authorize",
-            element: <CLIAuthorize />,
+            lazy: page(() => import("@/pages/cli/authorize")),
           },
           {
             /** 首页和所有画布共用侧栏 + 顶栏 */
             element: <HomeLayout />,
             children: [
-              { index: true, element: <Home /> },
-              { path: "canvases", element: <CanvasList /> },
-              { path: "assets", element: <Assets /> },
-              { path: "drama", element: <DramaList /> },
-              { path: "marketing", element: <MarketingList /> },
+              { index: true, lazy: page(() => import("@/pages/home")) },
+              { path: "canvases", lazy: page(() => import("@/pages/home/canvas-list")) },
+              { path: "assets", lazy: page(() => import("@/pages/assets")) },
+              { path: "drama", lazy: page(() => import("@/pages/drama")) },
+              { path: "marketing", lazy: page(() => import("@/pages/marketing")) },
               /** 旧的「新对话」地址：新建对话现在就是创作页 */
               { path: "conversations/new", element: <Navigate to="/" replace /> },
-              { path: "conversations/:id", element: <Conversation /> },
-              { path: "profile", element: <Profile /> },
+              { path: "conversations/:id", lazy: page(() => import("@/pages/conversation")) },
+              { path: "profile", lazy: page(() => import("@/pages/profile")) },
               /** 命令行（CLI）：自己那页，用户与后台共用同一个组件 */
-              { path: "cli", element: <CLIPage /> },
-              { path: "cli/docs", element: <CLIDocsPage /> },
+              { path: "cli", lazy: page(() => import("@/pages/cli")) },
+              { path: "cli/docs", lazy: page(() => import("@/pages/cli/docs")) },
             ],
           },
           {
@@ -134,29 +106,38 @@ export const router = createBrowserRouter([
           },
           {
             path: "canvas/:id",
-            element: <Canvas />,
+            lazy: page(() => import("@/pages/canvas")),
           },
           /** 短剧工作台：全屏，与 /canvas/:id 同层级，不带首页侧栏 */
           {
             path: "drama/:id",
-            element: <DramaWorkspace />,
+            lazy: page(() => import("@/pages/drama/workspace")),
           },
-          { path: "canvas/:id/reader", element: <SharedCanvasReader /> },
-          { path: "canvas/:id/collaboration", element: <CollaborationPage /> },
-          { path: "drama/:id/reader", element: <DramaWorkspace viewer /> },
+          { path: "canvas/:id/reader", lazy: page(() => import("@/pages/canvas/shared-reader")) },
+          {
+            path: "canvas/:id/collaboration",
+            lazy: page(() => import("@/pages/canvas/collaboration")),
+          },
+          {
+            path: "drama/:id/reader",
+            lazy: async () => {
+              const { default: Workspace } = await import("@/pages/drama/workspace");
+              return { Component: () => <Workspace viewer /> };
+            },
+          },
           /** 营销创作台：全屏，与短剧工作台同级，不带首页侧栏 */
           {
             path: "marketing/:id",
-            element: <MarketingDetail />,
+            lazy: page(() => import("@/pages/marketing/detail")),
           },
           /** 片段工作区：全屏，与短剧工作台同级，一集一页 */
           {
             path: "drama/:id/ep/:no",
-            element: <DramaStudio />,
+            lazy: page(() => import("@/pages/drama/studio")),
           },
           {
             path: "admin",
-            element: <AdminLayout />,
+            lazy: page(() => import("@/pages/admin/layout")),
             children: [
               { index: true, element: <Navigate to="ai/overview" replace /> },
               { path: "ai", element: <Navigate to="overview" replace /> },
@@ -177,12 +158,12 @@ export const router = createBrowserRouter([
               { path: "ai/models", element: <LegacyModelsRedirect /> },
               // 旧链接：新建模型曾占用这个地址，现在模型在渠道与模型主从页里管理
               { path: "ai/models/new", element: <Navigate to={channelsPagePath()} replace /> },
-              { path: "ai/channels", element: <ChannelsPage /> },
+              { path: "ai/channels", lazy: page(() => import("@/pages/admin/ai/channels")) },
               // 开拍设置的题材 / 画风目录：导航里紧跟在模型渠道下面
-              { path: "drama-presets", element: <DramaPresetsPage /> },
-              { path: "ai/plugins", element: <PluginsPage /> },
+              { path: "drama-presets", lazy: page(() => import("@/pages/admin/drama-presets")) },
+              { path: "ai/plugins", lazy: page(() => import("@/pages/admin/ai/plugins")) },
               { path: "agent", element: <Navigate to="skills" replace /> },
-              { path: "agent/skills", element: <AgentSkillsPage /> },
+              { path: "agent/skills", lazy: page(() => import("@/pages/admin/agent-skills")) },
               {
                 path: "drama-prompt-presets",
                 lazy: async () => ({
@@ -190,26 +171,50 @@ export const router = createBrowserRouter([
                 }),
               },
               // 旧的详情页链接：跳到列表页并打开详情弹窗
-              { path: "agent/skills/:name", element: <SkillDetailRedirect /> },
-              { path: "agent/steps", element: <AgentStepsPage /> },
-              { path: "agent/runs", element: <AgentRunsPage /> },
-              { path: "agent/tokens", element: <AgentTokensPage /> },
-              { path: "cli", element: <CLIPage /> },
-              { path: "cli/docs", element: <CLIDocsPage /> },
-              { path: "users", element: <UsersPage /> },
-              { path: "payment", element: <PaymentAdminPage /> },
-              { path: "usage", element: <UsagePage /> },
+              {
+                path: "agent/skills/:name",
+                lazy: page(() => import("@/pages/admin/agent-skills/skill-detail")),
+              },
+              { path: "agent/steps", lazy: page(() => import("@/pages/admin/agent-steps")) },
+              { path: "agent/runs", lazy: page(() => import("@/pages/admin/agent-runs")) },
+              { path: "agent/tokens", lazy: page(() => import("@/pages/admin/agent-tokens")) },
+              { path: "cli", lazy: page(() => import("@/pages/cli")) },
+              { path: "cli/docs", lazy: page(() => import("@/pages/cli/docs")) },
+              { path: "users", lazy: page(() => import("@/pages/admin/users")) },
+              { path: "payment", lazy: page(() => import("@/pages/admin/payment")) },
+              { path: "usage", lazy: page(() => import("@/pages/admin/usage")) },
               { path: "logs", element: <Navigate to="audits" replace /> },
-              { path: "logs/audits", element: <AuditsPage /> },
+              { path: "logs/audits", lazy: page(() => import("@/pages/admin/logs")) },
               { path: "settings", element: <Navigate to="storage" replace /> },
-              { path: "settings/storage", element: <StoragePage /> },
-              { path: "settings/image-processor", element: <ImageProcessorPage /> },
-              { path: "settings/register", element: <RegisterSettingsPage /> },
-              { path: "settings/pricing", element: <PricingSettingsPage /> },
-              { path: "settings/email", element: <EmailSettingsPage /> },
-              { path: "settings/announcements", element: <AnnouncementsSettingsPage /> },
-              { path: "settings/showcase", element: <ShowcaseSettingsPage /> },
-              { path: "settings/version", element: <VersionSettingsPage /> },
+              { path: "settings/storage", lazy: page(() => import("@/pages/admin/storage")) },
+              {
+                path: "settings/image-processor",
+                lazy: page(() => import("@/pages/admin/image-processor")),
+              },
+              {
+                path: "settings/register",
+                lazy: page(() => import("@/pages/admin/settings/register-settings")),
+              },
+              {
+                path: "settings/pricing",
+                lazy: page(() => import("@/pages/admin/settings/pricing-settings")),
+              },
+              {
+                path: "settings/email",
+                lazy: page(() => import("@/pages/admin/settings/email-settings")),
+              },
+              {
+                path: "settings/announcements",
+                lazy: page(() => import("@/pages/admin/settings/announcements")),
+              },
+              {
+                path: "settings/showcase",
+                lazy: page(() => import("@/pages/admin/settings/showcase")),
+              },
+              {
+                path: "settings/version",
+                lazy: page(() => import("@/pages/admin/settings/version-settings")),
+              },
             ],
           },
         ],

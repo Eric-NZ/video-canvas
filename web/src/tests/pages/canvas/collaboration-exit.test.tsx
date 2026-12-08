@@ -156,6 +156,9 @@ test.each([
   const dom = await installStaticMotionDom();
   const { MemoryRouter, Routes, Route } = await import("react-router");
   const { default: CollaborationPage } = await import("@/pages/canvas/collaboration");
+  const { useAgentSettings } = await import("@/store/agent-settings");
+  const { pet } = useAgentSettings.getState();
+  useAgentSettings.setState({ pet: { ...pet, mode: "hidden" } });
   const get = spyOn(service, "get").mockImplementation(async (url) => {
     if (url.endsWith("/events")) throw new ApiError("协作会话不可用", code, status);
     if (url.endsWith("/mentions")) return { items: [] };
@@ -202,6 +205,7 @@ test.each([
     }
   } finally {
     get.mockRestore();
+    useAgentSettings.setState({ pet });
     dom.restore();
   }
 });

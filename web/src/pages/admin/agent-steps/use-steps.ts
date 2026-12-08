@@ -1,4 +1,6 @@
+import { startEffectRequest } from "@/utils/requests/start-effect-request";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useStateForScope } from "@/hooks/use-state-for-scope";
 
 import { getStep, getTrial, listFormatters, listSteps, startTrial } from "@/api/admin/steps";
 import type {
@@ -40,7 +42,7 @@ export function useSteps() {
   }, []);
 
   useEffect(() => {
-    void reload();
+    return startEffectRequest(reload);
   }, [reload]);
 
   return { steps, formatters, status, reload };
@@ -51,24 +53,29 @@ export function useSteps() {
  * @param key 环节 key
  */
 export function useStepDetail(key: string | null) {
-  const [detail, setDetail] = useState<StepDetail | null>(null);
-  const [status, setStatus] = useState<Status>("loading");
+  const [detail, setDetail] = useStateForScope<StepDetail | null>([key], null);
+  const [status, setStatus] = useStateForScope<Status>([key], "loading");
+  const request = useRef(0);
 
   const reload = useCallback(async () => {
     if (!key) return;
+    const current = ++request.current;
     try {
-      setDetail(await getStep(key));
+      const next = await getStep(key);
+      if (current !== request.current) return;
+      setDetail(next);
       setStatus("ready");
     } catch {
-      setStatus("error");
+      if (current === request.current) setStatus("error");
     }
-  }, [key]);
+  }, [key, setDetail, setStatus]);
 
   useEffect(() => {
-    setDetail(null);
-    setStatus("loading");
     void reload();
-  }, [key, reload]);
+    return () => {
+      request.current += 1;
+    };
+  }, [reload]);
 
   return { detail, setDetail, status, reload };
 }
@@ -87,8 +94,8 @@ export interface TrialRun {
  * @param stepKey 环节 key
  */
 export function useTrialRun(stepKey: string) {
-  const [run, setRun] = useState<TrialRun | null>(null);
-  const [starting, setStarting] = useState(false);
+  const [run, setRun] = useStateForScope<TrialRun | null>([stepKey], null);
+  const [starting, setStarting] = useStateForScope([stepKey], false);
   const generation = useRef(0);
   /** 轮询回调里读最新的试跑状态 */
   const runRef = useRef<TrialRun | null>(null);
@@ -99,12 +106,16 @@ export function useTrialRun(stepKey: string) {
   const reset = useCallback(() => {
     generation.current += 1;
     setRun(null);
-  }, []);
+    setStarting(false);
+  }, [setRun, setStarting]);
 
   /** 换了环节要清掉上一个环节的结果 */
-  useEffect(() => {
-    reset();
-  }, [stepKey, reset]);
+  useEffect(
+    () => () => {
+      generation.current += 1;
+    },
+    [stepKey],
+  );
 
   const start = useCallback(
     async (input: StartTrialInput) => {
@@ -122,7 +133,7 @@ export function useTrialRun(stepKey: string) {
         if (mine === generation.current) setStarting(false);
       }
     },
-    [stepKey],
+    [stepKey, setRun, setStarting],
   );
 
   /** 有没有试跑还没出结果：有就继续轮询 */
@@ -150,7 +161,7 @@ export function useTrialRun(stepKey: string) {
     };
     timer = window.setTimeout(tick, POLL_MS);
     return () => window.clearTimeout(timer);
-  }, [pending, run?.cand.id]);
+  }, [pending, run?.cand.id, setRun]);
 
   return { run, starting, start, reset, pending };
 }

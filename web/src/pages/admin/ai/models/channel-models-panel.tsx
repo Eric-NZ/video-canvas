@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useStateForScope } from "@/hooks/use-state-for-scope";
 import { Box, Plus, RefreshCw } from "lucide-react";
 import { useSearchParams } from "react-router";
 
@@ -136,19 +137,21 @@ function PanelBody({
   }, [newModelToken, startNew]);
 
   // ---- 勾选与批量：只作用于当前渠道的当前页，换页、换搜索 / 筛选后清空
-  const [selected, setSelected] = useState<string[]>([]);
   const { q, page, filters } = list;
   const filterKey = JSON.stringify(filters);
-  useEffect(() => setSelected([]), [q, page, filterKey, list.pageSize]);
+  const [selected, setSelected] = useStateForScope<string[]>(
+    [q, page, filterKey, list.pageSize],
+    [],
+  );
   const checked = selected.filter((key) => list.items.some((item) => item.key === key));
   const batch = useModelBatch(list.items, reloadAll);
   const row = useModelRowActions(reloadAll, list.patchItems);
 
   // ---- 模型总数：筛选时 list.total 是命中数，标题要显示渠道下的全部
   const [allCount, setAllCount] = useState<number | null>(null);
-  useEffect(() => {
-    if (list.state === "ready" && !list.filtering) setAllCount(list.total);
-  }, [list.state, list.filtering, list.total]);
+  if (list.state === "ready" && !list.filtering && !list.refreshing && allCount !== list.total) {
+    setAllCount(list.total);
+  }
   const count = allCount ?? list.total;
 
   // ---- 拖动排序：松手后一次性保存。表格只有当页（可能还筛选过），而保存要提交渠道下全部模型的顺序：

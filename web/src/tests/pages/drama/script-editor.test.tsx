@@ -119,9 +119,10 @@ const textRow = (c: HTMLElement, text: string) =>
 /** 把光标放在一行文字末尾并派发 focusin，让编辑器知道光标在哪 */
 async function focusEnd(el: HTMLElement) {
   const { setCaret } = await import("@/pages/drama/workspace/script-editor/caret");
-  setCaret(el, "end");
-  el.dispatchEvent(new dom.win.FocusEvent("focusin", { bubbles: true }));
-  await dom.flush();
+  await dom.act(() => {
+    setCaret(el, "end");
+    el.dispatchEvent(new dom.win.FocusEvent("focusin", { bubbles: true }));
+  });
 }
 
 async function press(el: HTMLElement, key: string, init: KeyboardEventInit = {}) {
@@ -131,8 +132,9 @@ async function press(el: HTMLElement, key: string, init: KeyboardEventInit = {})
     cancelable: true,
     ...init,
   });
-  el.dispatchEvent(event);
-  await dom.flush();
+  await dom.act(() => {
+    el.dispatchEvent(event);
+  });
   return event;
 }
 

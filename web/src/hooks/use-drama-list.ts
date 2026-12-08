@@ -1,3 +1,4 @@
+import { startEffectRequest } from "@/utils/requests/start-effect-request";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 
@@ -42,7 +43,7 @@ export function useDramaList(pageSize: number, keyword = "") {
   );
 
   useEffect(() => {
-    void load(1);
+    return startEffectRequest(() => void load(1));
   }, [load]);
 
   const remove = useCallback(async (id: string) => {

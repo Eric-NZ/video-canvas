@@ -1,3 +1,4 @@
+import type { SceneList as SceneListType } from "@/pages/drama/workspace/script-editor/scene-list";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 
 import { installDom, type DomEnv } from "@/tests/helpers/dom";
@@ -5,7 +6,7 @@ import { installDom, type DomEnv } from "@/tests/helpers/dom";
 /** 场次栏：点一下只是让稿纸滚到这一场，栏里不改任何内容。 */
 
 let dom: DomEnv;
-let SceneList: typeof import("@/pages/drama/workspace/script-editor/scene-list").SceneList;
+let SceneList: typeof SceneListType;
 beforeAll(async () => {
   dom = await installDom();
   ({ SceneList } = await import("@/pages/drama/workspace/script-editor/scene-list"));

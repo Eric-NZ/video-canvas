@@ -97,11 +97,14 @@ export function ModelDialog({
     if (!pendingLocate || mode !== "json") return;
     const textarea = textareaRef.current;
     const hit = findPathInJson(ws.text, pendingLocate);
-    setPendingLocate(null);
-    if (!textarea || !hit) return;
-    textarea.focus();
-    textarea.setSelectionRange(hit.index, hit.index + hit.length);
-    textarea.scrollTop = Math.max(0, (hit.line - 3) * LINE_HEIGHT);
+    const frame = requestAnimationFrame(() => {
+      setPendingLocate(null);
+      if (!textarea || !hit) return;
+      textarea.focus();
+      textarea.setSelectionRange(hit.index, hit.index + hit.length);
+      textarea.scrollTop = Math.max(0, (hit.line - 3) * LINE_HEIGHT);
+    });
+    return () => cancelAnimationFrame(frame);
   }, [pendingLocate, mode, ws.text]);
 
   /** 保存；被红点问题拦下时跳到第一个问题所在的位置 */

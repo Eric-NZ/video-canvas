@@ -160,7 +160,10 @@ export function planSummary(view: SkillImportView): string {
   const { plan, name } = view;
   if (plan.action === "create") return `将创建技能 ${name}，v${plan.version ?? 1}`;
   if (plan.action === "new_version") {
-    const active = plan.active_version == null ? "" : `；当前生效版本仍是 v${plan.active_version}`;
+    const active =
+      plan.active_version === null || plan.active_version === undefined
+        ? ""
+        : `；当前生效版本仍是 v${plan.active_version}`;
     return `将为 ${name} 新增 v${plan.version ?? ""}${active}，需要你在详情里手动切换`;
   }
   return sortIssues(view.issues).find((i) => i.level === "error")?.message ?? "存在错误，无法导入";
@@ -212,13 +215,18 @@ export function withScope(item: SkillItem, scope: SkillScopeKey, on: boolean): S
 /** 场景开关被禁用的原因；可用时为 null。没有生效版本时不能打开，但已开的可以关 */
 export function scopeBlockReason(item: SkillItem, scope: SkillScopeKey): string | null {
   if (item.readonly) return "内置技能随版本发布，不能修改";
-  if (!scopeOn(item, scope) && item.active_version == null) return "没有生效版本，无法启用";
+  if (!scopeOn(item, scope) && (item.active_version === null || item.active_version === undefined))
+    return "没有生效版本，无法启用";
   return null;
 }
 
 /** 生效版本列的内容：内置显示“—”；有更新版本未生效时附带“vN 待生效” */
 export function versionBadge(item: SkillItem): { active: string; pending: string | null } {
-  if (item.source === "builtin" || item.active_version == null) {
+  if (
+    item.source === "builtin" ||
+    item.active_version === null ||
+    item.active_version === undefined
+  ) {
     return { active: "—", pending: null };
   }
   return {
@@ -292,5 +300,7 @@ export function versionState(
   activeVersion: number | null,
 ): "active" | "pending" | "history" {
   if (version === activeVersion) return "active";
-  return activeVersion != null && version > activeVersion ? "pending" : "history";
+  return activeVersion !== null && activeVersion !== undefined && version > activeVersion
+    ? "pending"
+    : "history";
 }

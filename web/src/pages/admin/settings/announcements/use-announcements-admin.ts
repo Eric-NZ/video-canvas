@@ -1,3 +1,4 @@
+import { startEffectRequest } from "@/utils/requests/start-effect-request";
 import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
 
@@ -35,7 +36,7 @@ export function useAnnouncementsAdmin() {
   }, [aliveRef]);
 
   useEffect(() => {
-    void reload();
+    return startEffectRequest(reload);
   }, [reload]);
 
   const setBusy = (id: number, busy: boolean) =>

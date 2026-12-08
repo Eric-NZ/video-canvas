@@ -65,8 +65,8 @@ export function useCollaborativeVoiceAfterImage(
     epoch !== undefined && canvas && user
       ? `canvas-voice:${user}:${canvas}:${epoch}:${id}`
       : undefined;
-  const [local, setLocal] = useState<string>();
-  const taskId = key ? (local ?? readContinuation(key)) : undefined;
+  const [local, setLocal] = useState<{ key: string; taskId: string }>();
+  const taskId = key ? (local?.key === key ? local.taskId : readContinuation(key)) : undefined;
   const task = useTask(taskId);
   const { submit } = voiceGen;
   const prompt = data.character?.voicePrompt ?? "";
@@ -82,16 +82,16 @@ export function useCollaborativeVoiceAfterImage(
     const failed = task && isTerminalStatus(task.status) && task.status !== "succeeded";
     if (!ready && !failed) return;
     handled.current = taskId;
-    if (ready) {
-      void submit(prompt, ready, `voice-after-image:${taskId}`).then((reason) => {
-        if (readContinuation(key) === taskId) writeContinuation(key);
-        setLocal((current) => (current === taskId ? undefined : current));
-        if (reason) toast.warning(`音色没能生成：${reason}`);
-      });
-    } else {
-      writeContinuation(key);
-      setLocal(undefined);
-    }
+    const completion = ready
+      ? submit(prompt, ready, `voice-after-image:${taskId}`)
+      : Promise.resolve();
+    void completion.then((reason) => {
+      if (readContinuation(key) === taskId) writeContinuation(key);
+      setLocal((current) =>
+        current?.key === key && current.taskId === taskId ? undefined : current,
+      );
+      if (reason) toast.warning(`音色没能生成：${reason}`);
+    });
   }, [
     canGenerate,
     data.assetId,
@@ -110,7 +110,7 @@ export function useCollaborativeVoiceAfterImage(
       const taskId = taskIds[0];
       if (!key || !taskId) return;
       writeContinuation(key, taskId);
-      setLocal(taskId);
+      setLocal({ key, taskId });
     },
   };
 }

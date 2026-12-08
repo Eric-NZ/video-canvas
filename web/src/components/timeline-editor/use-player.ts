@@ -270,15 +270,18 @@ export function usePlayer(
     resolveRef.current = resolve;
     itemsRef.current = items;
     totalRef.current = total;
-    if (total === 0) {
-      pause();
-      timeRef.current = 0;
-      indexRef.current = -1;
-      setMainIndex(-1);
-      settle(0, false);
-      return;
-    }
-    seekTo(timeRef.current, playingRef.current);
+    const frame = requestAnimationFrame(() => {
+      if (total === 0) {
+        pause();
+        timeRef.current = 0;
+        indexRef.current = -1;
+        setMainIndex(-1);
+        settle(0, false);
+        return;
+      }
+      seekTo(timeRef.current, playingRef.current);
+    });
+    return () => cancelAnimationFrame(frame);
   }, [timeline, resolve, items, total, pause, seekTo, settle]);
 
   // 播放时每帧推进时钟：主轨到段尾切下一段，附属轨跟着时钟走，到结尾停下

@@ -1,4 +1,5 @@
 import { motion } from "motion/react";
+import { useStateForScope } from "@/hooks/use-state-for-scope";
 import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
 import { Copy, Languages, Loader2, RefreshCw, RotateCcw, TriangleAlert } from "lucide-react";
@@ -49,12 +50,14 @@ export function PromptPanel({
   script: Script;
   round: Round;
 }) {
-  const [state, setState] = useState<LoadState>({ status: "loading" });
   const videoModel = round.settings.videoModel;
+  const [state, setState] = useStateForScope<LoadState>(
+    [script.id, script.revision, script.status, videoModel],
+    { status: "loading" },
+  );
 
   useEffect(() => {
     let alive = true;
-    setState({ status: "loading" });
     getMarketingPrompt(script.id, videoModel)
       .then((data) => alive && setState({ status: "ready", data }))
       .catch(() => alive && setState({ status: "error" }));
@@ -62,7 +65,7 @@ export function PromptPanel({
       alive = false;
     };
     // 出片后（自动转写）脚本状态会变，顺带刷新转写稿
-  }, [script.id, script.revision, script.status, videoModel]);
+  }, [script.id, script.revision, script.status, videoModel, setState]);
 
   if (state.status !== "ready") {
     return (

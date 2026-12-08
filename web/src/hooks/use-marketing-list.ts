@@ -1,3 +1,4 @@
+import { startEffectRequest } from "@/utils/requests/start-effect-request";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 
@@ -76,7 +77,7 @@ export function useMarketingList(pageSize: number, keyword = "") {
   }, [pageSize, keyword]);
 
   useEffect(() => {
-    void load(1);
+    return startEffectRequest(() => void load(1));
   }, [load]);
 
   /** 实时变化过后静默刷新；节流到下一个 tick，一批事件只拉一次 */
