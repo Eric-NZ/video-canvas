@@ -1,7 +1,14 @@
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { createIdCodec } from "../src/ids.ts";
-import type { PlatformUsage, RunSetup, ToolDecl } from "../src/platform-client.ts";
+import type {
+  ApprovalDecision,
+  ApprovalKind,
+  ApprovalOutcome,
+  PlatformUsage,
+  RunSetup,
+  ToolDecl,
+} from "../src/platform-client.ts";
 
 /**
  * 假的 Go：同一个地址上既有平台接口（运行准备、工具、审批三接口、用量、释放运行），也有模型代理（OpenAI 兼容的流式端点）。
@@ -23,12 +30,37 @@ export interface Turn {
   error?: { status: number; message: string; type?: string; errorCode?: number };
 }
 
-export interface GoSeen {
+interface GoSeen<Body = Record<string, unknown> | undefined> {
   method: string;
   path: string;
   headers: IncomingMessage["headers"];
-  body: any;
+  body: Body;
 }
+
+type ModelContent =
+  | { type: "text"; text: string }
+  | { type: "image_url"; image_url: { url: string } };
+type ModelRequest = {
+  model: string;
+  messages: Array<{ role: string; content: string | ModelContent[] | null }>;
+  tools?: unknown[];
+};
+type ToolRequest = { tool_call_id: string; args: unknown };
+type CanvasRequest = { user_id: string; canvas_id: string; mode?: string };
+type MessageRequest = CanvasRequest & { message: string; selection: string[] };
+type AttachmentRequest = { user_id: string; asset_ids: string[] };
+type TaskStatesRequest = { user_id: string; task_ids: string[] };
+type ResolveRequest = {
+  kind: ApprovalKind;
+  decision: ApprovalDecision;
+  payload?: { quote_credits?: number; node_ids?: string[] };
+};
+type ExecuteRequest = {
+  kind: ApprovalKind;
+  approval_id: string;
+  tool_call_id: string;
+  outcome: ApprovalOutcome;
+};
 
 type ToolReply = {
   content?: string;
@@ -43,7 +75,8 @@ export interface FakeGoOptions {
   /** 工具名 → 回复；函数形式可以延迟、按参数变化 */
   tools?: Record<
     string,
-    ToolReply | ((body: any, headers: IncomingMessage["headers"]) => Promise<ToolReply> | ToolReply)
+    | ToolReply
+    | ((body: ToolRequest, headers: IncomingMessage["headers"]) => Promise<ToolReply> | ToolReply)
   >;
   /** 审批预估的回复，按审批种类 */
   propose?: Record<
@@ -59,11 +92,11 @@ export interface FakeGoOptions {
   >;
   /** 审批解析：默认拒绝 → rejected，否则 approved；预估积分取 payload.quote_credits */
   resolve?: (
-    body: any,
+    body: ResolveRequest,
   ) => Record<string, unknown> | { error: { status: number; code: number; msg: string } };
   /** 审批执行：默认批准的删除 / 生成 executed，拒绝和提问 none */
   execute?: (
-    body: any,
+    body: ExecuteRequest,
   ) =>
     | Record<string, unknown>
     | { error: { status: number; code: number; msg: string } }
@@ -72,12 +105,12 @@ export interface FakeGoOptions {
   /** 摘要请求（X-Agent-Purpose: summary）的回答；函数形式可以按请求变化或出错。不消耗 turns */
   summary?:
     | string
-    | ((body: any, n: number) => string | { error: { status: number; message: string } });
+    | ((body: ModelRequest, n: number) => string | { error: { status: number; message: string } });
   /** 会话命名请求（X-Agent-Purpose: title）的回答；函数形式可以按请求变化或出错，也可以先等一会儿再回。不消耗 turns */
   title?:
     | string
     | ((
-        body: any,
+        body: ModelRequest,
         n: number,
       ) =>
         | string
@@ -86,19 +119,19 @@ export interface FakeGoOptions {
   /** 活动摘要请求（X-Agent-Purpose: activity）的回答；函数形式可以按请求变化或出错。不消耗 turns */
   activity?:
     | string
-    | ((body: any, n: number) => string | { error: { status: number; message: string } });
+    | ((body: ModelRequest, n: number) => string | { error: { status: number; message: string } });
   /** 会话侧：模型清单、画布归属、消息引用、撤销 */
   models?: unknown[];
-  checkCanvas?: (body: any) => { error: { status: number; code: number; msg: string } } | void;
+  checkCanvas?: (body: CanvasRequest) => Failure | void;
   checkMessage?: (
-    body: any,
+    body: MessageRequest,
   ) => { selection: string[] } | { error: { status: number; code: number; msg: string } };
   /** 附件校验：默认每个素材 id 都通过，给一张 800×600 的 PNG（本地存储，image 是 base64 QUJD） */
   checkAttachments?: (
-    body: any,
+    body: AttachmentRequest,
   ) => { attachments: unknown[] } | { error: { status: number; code: number; msg: string } };
   /** 任务状态查询（POST /tasks/status）：按请求里的任务 id 给状态；默认每个任务都成功，节点是 n<任务 id>；"down" 让它连接失败 */
-  taskStates?: (ids: string[], body: any) => Array<Record<string, unknown>> | "down";
+  taskStates?: (ids: string[], body: TaskStatesRequest) => Array<Record<string, unknown>> | "down";
   undo?: (
     runId: string,
   ) => Record<string, unknown> | { error: { status: number; code: number; msg: string } };
@@ -139,6 +172,10 @@ export const DECLS: ToolDecl[] = Object.keys(LABELS).map((name) => ({
 
 export async function fakeGo(opts: FakeGoOptions) {
   const seen: GoSeen[] = [];
+  const modelRequests = () =>
+    seen.filter((request) =>
+      request.path.endsWith("/model/chat/completions"),
+    ) as GoSeen<ModelRequest>[];
   const callLog: Array<{ callId: string; purpose: "main" | "summary" | "title" | "activity" }> = [];
   let prepareError = opts.prepareError;
   const turns = [...opts.turns];
@@ -157,7 +194,7 @@ export async function fakeGo(opts: FakeGoOptions) {
     req.on("data", (d) => (raw += d));
     req.on("end", async () => {
       const path = req.url ?? "";
-      const body = raw ? JSON.parse(raw) : undefined;
+      const body: GoSeen["body"] = raw ? JSON.parse(raw) : undefined;
       seen.push({ method: req.method ?? "", path, headers: req.headers, body });
       const base = "/internal/platform/v1";
       try {
@@ -187,16 +224,17 @@ export async function fakeGo(opts: FakeGoOptions) {
           });
         }
         if (path.startsWith(`${base}/tools/`)) {
+          const input = body as ToolRequest;
           const name = decodeURIComponent(path.slice(`${base}/tools/`.length));
           const h = opts.tools?.[name];
-          const r = typeof h === "function" ? await h(body, req.headers) : h;
+          const r = typeof h === "function" ? await h(input, req.headers) : h;
           return ok(res, {
             content: "ok",
             is_error: false,
             terminate: false,
             ...r,
             tool_end: r?.tool_end ?? {
-              id: body.tool_call_id,
+              id: input.tool_call_id,
               name,
               is_error: !!r?.is_error,
               summary: "摘要 " + name,
@@ -206,12 +244,13 @@ export async function fakeGo(opts: FakeGoOptions) {
           });
         }
         if (path === `${base}/approvals/propose`) {
-          const p = opts.propose?.[body.kind] ?? {};
+          const { kind, args } = body as { kind: ApprovalKind; args: unknown };
+          const p = opts.propose?.[kind] ?? {};
           return ok(res, {
             is_error: false,
-            payload: { kind: body.kind, args: body.args },
+            payload: { kind, args },
             quote_credits: 0,
-            summary: "申请 " + body.kind,
+            summary: "申请 " + kind,
             content: "已提交，等待决定。",
             terminate: true,
             ...p,
@@ -219,9 +258,10 @@ export async function fakeGo(opts: FakeGoOptions) {
         }
         if (path === `${base}/events`) return ok(res, null); // 事件推送：只记录
         if (path === `${base}/tasks/status`) {
-          const ids = body.task_ids as string[];
+          const input = body as TaskStatesRequest;
+          const ids = input.task_ids;
           const r =
-            opts.taskStates?.(ids, body) ??
+            opts.taskStates?.(ids, input) ??
             ids.map((id) => ({
               task_id: id,
               node_id: "n" + id,
@@ -245,14 +285,15 @@ export async function fakeGo(opts: FakeGoOptions) {
             ],
           );
         if (path === `${base}/canvases/check`) {
-          const r = opts.checkCanvas?.(body);
+          const r = opts.checkCanvas?.(body as CanvasRequest);
           if (r && isFailure(r))
             return json(res, r.error.status, { code: r.error.code, msg: r.error.msg });
           return ok(res, null);
         }
         if (path === `${base}/attachments/check`) {
-          const r = opts.checkAttachments?.(body) ?? {
-            attachments: (body.asset_ids as string[]).map((id, i) => ({
+          const input = body as AttachmentRequest;
+          const r = opts.checkAttachments?.(input) ?? {
+            attachments: input.asset_ids.map((id, i) => ({
               asset_id: id,
               name: `图片 ${i + 1}`,
               mime_type: "image/png",
@@ -267,7 +308,8 @@ export async function fakeGo(opts: FakeGoOptions) {
           return ok(res, r);
         }
         if (path === `${base}/messages/check`) {
-          const r = opts.checkMessage?.(body) ?? { selection: body.selection ?? [] };
+          const input = body as MessageRequest;
+          const r = opts.checkMessage?.(input) ?? { selection: input.selection ?? [] };
           if (isFailure(r))
             return json(res, r.error.status, { code: r.error.code, msg: r.error.msg });
           return ok(res, r);
@@ -283,13 +325,15 @@ export async function fakeGo(opts: FakeGoOptions) {
           return ok(res, r);
         }
         if (path === `${base}/approvals/resolve`) {
-          const r = opts.resolve?.(body) ?? defaultResolve(body);
+          const input = body as ResolveRequest;
+          const r = opts.resolve?.(input) ?? defaultResolve(input);
           if (isFailure(r))
             return json(res, r.error.status, { code: r.error.code, msg: r.error.msg });
           return ok(res, r);
         }
         if (path === `${base}/approvals/execute`) {
-          const r = await (opts.execute?.(body) ?? defaultExecute(body));
+          const input = body as ExecuteRequest;
+          const r = await (opts.execute?.(input) ?? defaultExecute(input));
           if (r === "down") return void res.destroy();
           if (isFailure(r))
             return json(res, r.error.status, { code: r.error.code, msg: r.error.msg });
@@ -304,14 +348,16 @@ export async function fakeGo(opts: FakeGoOptions) {
           return ok(res, u);
         }
         if (req.method === "DELETE" && path.startsWith(`${base}/runs/`)) return ok(res, null);
-        if (path === `${base}/model/chat/completions`)
+        if (path === `${base}/model/chat/completions`) {
+          const input = body as ModelRequest;
           return await (req.headers["x-agent-purpose"] === "summary"
-            ? summarize(res, body)
+            ? summarize(res, input)
             : req.headers["x-agent-purpose"] === "title"
-              ? nameSession(res, body)
+              ? nameSession(res, input)
               : req.headers["x-agent-purpose"] === "activity"
-                ? summarizeActivity(res, body)
-                : model(res, body));
+                ? summarizeActivity(res, input)
+                : model(res, input));
+        }
         json(res, 404, { code: 10002, msg: "资源不存在：" + path });
       } catch (e) {
         json(res, 500, { code: 50000, msg: String(e) });
@@ -322,7 +368,7 @@ export async function fakeGo(opts: FakeGoOptions) {
   let summaries = 0;
   let titles = 0;
   let activities = 0;
-  async function summarize(res: ServerResponse, body: any) {
+  async function summarize(res: ServerResponse, body: ModelRequest) {
     return sideCall(
       res,
       "summary",
@@ -331,7 +377,7 @@ export async function fakeGo(opts: FakeGoOptions) {
         : (opts.summary ?? "## 目标\n摘要正文"),
     );
   }
-  async function nameSession(res: ServerResponse, body: any) {
+  async function nameSession(res: ServerResponse, body: ModelRequest) {
     return sideCall(
       res,
       "title",
@@ -340,7 +386,7 @@ export async function fakeGo(opts: FakeGoOptions) {
         : (opts.title ?? "默认标题"),
     );
   }
-  async function summarizeActivity(res: ServerResponse, body: any) {
+  async function summarizeActivity(res: ServerResponse, body: ModelRequest) {
     return sideCall(
       res,
       "activity",
@@ -376,10 +422,10 @@ export async function fakeGo(opts: FakeGoOptions) {
   }
 
   /** 按请求的大小报输入用量（约 3 个字符一个 Token）：Pi 估算上下文大小时会用上一次回答报告的真实用量 */
-  const promptTokens = (body: any) =>
+  const promptTokens = (body: ModelRequest) =>
     Math.max(100, Math.ceil(JSON.stringify(body?.messages ?? []).length / 3));
 
-  async function model(res: ServerResponse, body: any) {
+  async function model(res: ServerResponse, body: ModelRequest) {
     const turn = turns.shift() ?? { text: "（没有更多预设的回答）" };
     if (turn.delayMs) await new Promise((r) => setTimeout(r, turn.delayMs));
     if (turn.error) {
@@ -432,6 +478,10 @@ export async function fakeGo(opts: FakeGoOptions) {
   return {
     url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
     seen,
+    approvalResolves: () =>
+      seen.filter((entry) => entry.path.endsWith("/approvals/resolve")) as GoSeen<ResolveRequest>[],
+    approvalExecutions: () =>
+      seen.filter((entry) => entry.path.endsWith("/approvals/execute")) as GoSeen<ExecuteRequest>[],
     /** 每次成功的模型调用的 id 和用途，按服务顺序 */
     callLog,
     /** 之后的运行准备都失败（null 恢复） */
@@ -440,9 +490,8 @@ export async function fakeGo(opts: FakeGoOptions) {
     },
     /** 模型请求（按顺序） */
     get modelRequests() {
-      return seen.filter(
+      return modelRequests().filter(
         (s) =>
-          s.path.endsWith("/model/chat/completions") &&
           s.headers["x-agent-purpose"] !== "summary" &&
           s.headers["x-agent-purpose"] !== "title" &&
           s.headers["x-agent-purpose"] !== "activity",
@@ -450,24 +499,15 @@ export async function fakeGo(opts: FakeGoOptions) {
     },
     /** 活动摘要请求（按顺序） */
     get activityRequests() {
-      return seen.filter(
-        (s) =>
-          s.path.endsWith("/model/chat/completions") && s.headers["x-agent-purpose"] === "activity",
-      );
+      return modelRequests().filter((s) => s.headers["x-agent-purpose"] === "activity");
     },
     /** 会话命名请求（按顺序） */
     get titleRequests() {
-      return seen.filter(
-        (s) =>
-          s.path.endsWith("/model/chat/completions") && s.headers["x-agent-purpose"] === "title",
-      );
+      return modelRequests().filter((s) => s.headers["x-agent-purpose"] === "title");
     },
     /** 摘要请求（按顺序） */
     get summaryRequests() {
-      return seen.filter(
-        (s) =>
-          s.path.endsWith("/model/chat/completions") && s.headers["x-agent-purpose"] === "summary",
-      );
+      return modelRequests().filter((s) => s.headers["x-agent-purpose"] === "summary");
     },
     paths: () => seen.map((s) => `${s.method} ${s.path.replace("/internal/platform/v1", "")}`),
     close: () =>
@@ -498,7 +538,7 @@ function defaultUsage(callId: string | undefined, calls: number, credits: number
   };
 }
 
-function defaultResolve(body: any) {
+function defaultResolve(body: ResolveRequest) {
   const reject = body.decision?.decision === "reject";
   if (reject)
     return {
@@ -520,7 +560,7 @@ function defaultResolve(body: any) {
   };
 }
 
-function defaultExecute(body: any) {
+function defaultExecute(body: ExecuteRequest) {
   const o = body.outcome;
   if (o.status === "rejected")
     return {

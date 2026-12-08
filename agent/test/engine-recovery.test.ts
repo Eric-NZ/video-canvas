@@ -162,15 +162,10 @@ test("被杀后重启，窗口内：自动续跑——先发「恢复中」，�
         toolCalls(f)[0].headers["x-idempotency-key"],
         "两个进程里是同一个幂等键，Go 据此不会写两遍画布",
       );
-      assert.equal(
-        toolCalls(f)[0].body.tool_call_id,
-        toolCalls(f)[1].body.tool_call_id,
-        "重放仍使用同一个短关联 id",
-      );
-      assert.ok(
-        typeof toolCalls(f)[0].body.tool_call_id === "string" &&
-          toolCalls(f)[0].body.tool_call_id.length <= 64,
-      );
+      const [first, replayed] = toolCalls(f);
+      const callId = first.body?.tool_call_id;
+      assert.ok(typeof callId === "string" && callId.length <= 64);
+      assert.equal(callId, replayed.body?.tool_call_id, "重放仍使用同一个短关联 id");
       // 「恢复中」只是事件：库里的状态一直是 running，画布没有被放走
       assert.deepEqual(f.statuses(), ["queued", "running", "recovering", "running", "succeeded"]);
       const types = f.store.listEvents(f.sessionId, 0, 1000).map((e) => e.type);

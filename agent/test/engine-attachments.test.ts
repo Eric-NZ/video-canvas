@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { withEngine } from "./engine-helpers.ts";
+import { withEngine, type Env } from "./engine-helpers.ts";
 
 const local = (id: string, name = `图片 ${id}`) => ({
   asset_id: id,
@@ -20,8 +20,8 @@ const remote = (id: string) => ({
 });
 
 /** 模型收到的第一条用户消息的内容 */
-const userContent = (e: { go: { modelRequests: Array<{ body: any }> } }, n = 0) => {
-  const msgs = e.go.modelRequests[n].body.messages as Array<{ role: string; content: any }>;
+const userContent = (e: Env, n = 0) => {
+  const msgs = e.go.modelRequests[n].body.messages;
   return msgs.find((m) => m.role === "user")!.content;
 };
 
@@ -57,12 +57,12 @@ test("发起运行带图片附件：message.user 记引用和展示信息（不�
     const content = userContent(e);
     assert.ok(Array.isArray(content), "带图的用户消息是分段内容");
     const text = content
-      .filter((p: any) => p.type === "text")
-      .map((p: any) => p.text)
+      .filter((part) => part.type === "text")
+      .map((part) => part.text)
       .join("\n");
     assert.match(text, /照这张图的色调改/);
     assert.match(text, /附件图片：图1（asset:11）、图2（asset:22）/);
-    const images = content.filter((p: any) => p.type === "image_url");
+    const images = content.filter((part) => part.type === "image_url");
     assert.equal(images.length, 2);
     assert.equal(images[0].image_url.url, "data:image/png;base64,QUJD", "本地存储交的是 base64");
   }));
@@ -71,7 +71,9 @@ test("对象存储的图：交给模型的是地址（发请求前还原，不�
   withEngine({ turns: [{ text: "好" }] }, async (e) => {
     await e.start({ message: "看这张", attachments: [remote("5")] });
     await e.engine.idle();
-    const images = userContent(e).filter((p: any) => p.type === "image_url");
+    const content = userContent(e);
+    assert.ok(Array.isArray(content));
+    const images = content.filter((part) => part.type === "image_url");
     assert.equal(images.length, 1);
     assert.equal(images[0].image_url.url, "https://cdn.example.com/5?sig=x");
   }));
@@ -101,7 +103,7 @@ test("运行中插话带图片：事件记附件，下一次模型调用里带�
       await e.engine.idle();
       const steer = e.persisted("message.user").find((p) => p.steer);
       assert.deepEqual(
-        steer?.attachments?.map((a: any) => a.asset_id),
+        steer?.attachments?.map((attachment) => attachment.asset_id),
         ["33"],
       );
       const all = JSON.stringify(e.go.modelRequests.map((r) => r.body.messages));

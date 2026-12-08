@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import type { EventView, HistoryView, RunView, SessionView } from "../src/api/views.ts";
+import type { ApprovalView } from "../src/engine/engine.ts";
 import { openStore } from "../src/store/store.ts";
 import { DuplicateError } from "../src/store/errors.ts";
 import { encodeRunContext } from "../src/platform-client.ts";
@@ -51,7 +53,7 @@ test("后台会话要求实时角色、只许本人访问，画布列表排除�
   withHttp({ turns: [] }, async (h, e) => {
     assert.equal((await h.call("GET", "/admin/sessions")).status, 403);
     const headers = { "x-agent-role": "admin" };
-    const made = await h.call("POST", "/admin/sessions", { title: "后台" }, headers);
+    const made = await h.call<SessionView>("POST", "/admin/sessions", { title: "后台" }, headers);
     assert.equal(made.status, 200);
     assert.equal(made.body.data.mode, "admin");
     assert.equal(made.body.data.canvas_id, "0");
@@ -70,7 +72,10 @@ test("后台会话要求实时角色、只许本人访问，画布列表排除�
       ).status,
       404,
     );
-    assert.equal((await h.call("GET", "/admin/sessions", undefined, headers)).body.data.length, 1);
+    assert.equal(
+      (await h.call<SessionView[]>("GET", "/admin/sessions", undefined, headers)).body.data.length,
+      1,
+    );
     assert.equal(
       (
         await h.call(
@@ -91,7 +96,7 @@ test("后台会话要求实时角色、只许本人访问，画布列表排除�
     });
     const canvas = codec.encode(7n);
     assert.ok(
-      (await h.call("GET", `/canvas/${canvas}/agent/sessions`)).body.data.every(
+      (await h.call<SessionView[]>("GET", `/canvas/${canvas}/agent/sessions`)).body.data.every(
         (x: { mode: string }) => x.mode !== "admin",
       ),
     );
@@ -130,10 +135,10 @@ test("后台运行忽略画布输入、透传页面上下文，部分执行与�
       },
       async (h, e) => {
         const headers = { "x-agent-role": "admin" };
-        const made = await h.call("POST", "/admin/sessions", {}, headers);
+        const made = await h.call<SessionView>("POST", "/admin/sessions", {}, headers);
         const sid = made.body.data.id;
         const page_context = { route: "/admin/ai/channels", model_key: "test" };
-        const started = await h.call(
+        const started = await h.call<RunView>(
           "POST",
           `/agent/sessions/${sid}/runs`,
           {
@@ -156,7 +161,7 @@ test("后台运行忽略画布输入、透传页面上下文，部分执行与�
           null,
         );
         assert.deepEqual(
-          e.go.seen.find((x) => x.path.endsWith("/runs/prepare"))!.body.page_context,
+          e.go.seen.find((x) => x.path.endsWith("/runs/prepare"))?.body?.page_context,
           page_context,
         );
         assert.ok(
@@ -168,7 +173,7 @@ test("后台运行忽略画布输入、透传页面上下文，部分执行与�
             .status,
           403,
         );
-        const decided = await h.call(
+        const decided = await h.call<ApprovalView>(
           "POST",
           `/agent/approvals/${aid}/decision`,
           { decision: status === "rejected" ? "reject" : "approve" },
@@ -228,7 +233,7 @@ for (const scenario of ["后台带上下文", "后台未带上下文", "画布�
       const admin = scenario !== "画布带上下文";
       const headers = { "x-agent-role": "admin" };
       const sid = admin
-        ? (await h.call("POST", "/admin/sessions", {}, headers)).body.data.id
+        ? (await h.call<SessionView>("POST", "/admin/sessions", {}, headers)).body.data.id
         : codec.encodeDecimal(e.sessionId);
       const page_context = {
         route: "/admin/ai/channels",
@@ -265,13 +270,18 @@ for (const scenario of ["后台带上下文", "后台未带上下文", "画布�
       assert.ok(stored);
       assert.deepEqual(stored.payload, expected);
 
-      const replay = await h.call(
+      const replay = await h.call<EventView[]>(
         "GET",
         `/agent/sessions/${sid}/events?after=0`,
         undefined,
         headers,
       );
-      const history = await h.call("GET", `/agent/sessions/${sid}/history`, undefined, headers);
+      const history = await h.call<HistoryView>(
+        "GET",
+        `/agent/sessions/${sid}/history`,
+        undefined,
+        headers,
+      );
       assert.equal(replay.status, 200);
       assert.equal(history.status, 200);
       for (const events of [replay.body.data, history.body.data.events]) {

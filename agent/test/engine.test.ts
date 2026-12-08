@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { AgentError } from "../src/engine/errors.ts";
+import type { AgentError } from "../src/engine/errors.ts";
 import { decodeRunContext } from "../src/platform-client.ts";
 import { TOKEN, codec, withEngine } from "./engine-helpers.ts";
 
@@ -67,7 +67,7 @@ test("一轮对话：发起 → 模型回答 → 成功；事件、用量、会�
       model_key: "claude",
       selection: [],
     });
-    const msgs = req.body.messages as Array<{ role: string; content: any }>;
+    const msgs = req.body.messages;
     assert.match(JSON.stringify(msgs[0]), /你是小镜/);
     assert.match(JSON.stringify(msgs.find((m) => m.role === "user")), /拆分镜[\s\S]*画布目录/);
   }));
@@ -206,7 +206,7 @@ test("模型出错（上游 502）：运行失败，错误信息给用户看，�
         [last.status, last.title, last.hint],
         ["failed", "运行失败", "可以换个说法重试"],
       );
-      assert.match(last.error, /上游调用失败/);
+      assert.match(last.error ?? "", /上游调用失败/);
       assert.equal(e.go.modelRequests.length, 1, "Go 负责重试，这里不再重试");
     },
   ));

@@ -5,9 +5,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
+import type { SessionView } from "../src/api/views.ts";
 import { configFromEnv, startDurable, type DurableConfig } from "../src/durable.ts";
+import type { RelayEvent } from "../src/event-pusher.ts";
 import { createIdCodec } from "../src/ids.ts";
+import type { AgentModel } from "../src/platform-client.ts";
 import { fakeGo } from "./fake-go.ts";
+import type { HttpEnvelope } from "./http-helpers.ts";
 
 const TOKEN = "s".repeat(40);
 const ID_KEY = "test-id-key";
@@ -97,7 +101,9 @@ test("启动：建数据目录和库、起 REST；/health 不要令牌；REST �
         "x-agent-user": "1",
         "content-type": "application/json",
       };
-      const models = (await (await fetch(`${a.url}/agent/models`, { headers: h })).json()) as any;
+      const models = (await (
+        await fetch(`${a.url}/agent/models`, { headers: h })
+      ).json()) as HttpEnvelope<AgentModel[]>;
       assert.equal(models.data[0].key, "claude", "模型清单来自 Go");
       const created = (await (
         await fetch(`${a.url}/canvas/${codec.encode(7n)}/agent/sessions`, {
@@ -105,7 +111,7 @@ test("启动：建数据目录和库、起 REST；/health 不要令牌；REST �
           headers: h,
           body: JSON.stringify({ title: "持久化" }),
         })
-      ).json()) as any;
+      ).json()) as HttpEnvelope<SessionView>;
       assert.equal(created.code, 0);
       sessionId = created.data.id;
       assert.ok(go.paths().includes("POST /canvases/check"), "画布归属问了 Go");
@@ -118,9 +124,9 @@ test("启动：建数据目录和库、起 REST；/health 不要令牌；REST �
       const h = { "x-agent-service-token": TOKEN, "x-agent-user": "1" };
       const list = (await (
         await fetch(`${b.url}/canvas/${codec.encode(7n)}/agent/sessions`, { headers: h })
-      ).json()) as any;
+      ).json()) as HttpEnvelope<SessionView[]>;
       assert.deepEqual(
-        list.data.map((s: { id: string; title: string }) => [s.id, s.title]),
+        list.data.map((session) => [session.id, session.title]),
         [[sessionId, "持久化"]],
       );
     } finally {
@@ -153,7 +159,7 @@ test("事件推送：运行产生的事件按序号成批推给 Go（带临时�
         headers: h,
         body: "{}",
       })
-    ).json()) as any;
+    ).json()) as HttpEnvelope<SessionView>;
     const run = await fetch(`${svc.url}/agent/sessions/${created.data.id}/runs`, {
       method: "POST",
       headers: h,
@@ -163,19 +169,14 @@ test("事件推送：运行产生的事件按序号成批推给 Go（带临时�
     const pushed = () =>
       go.seen
         .filter((s) => s.path === "/internal/platform/v1/events")
-        .flatMap(
-          (s) =>
-            s.body.events as Array<{
-              seq: number;
-              type: string;
-              user_id: string;
-              canvas_id: string;
-              run_id: string;
-            }>,
-        );
+        .flatMap((request) => (request.body as { events: RelayEvent[] }).events);
     const t0 = Date.now();
     while (
-      !pushed().some((e) => e.type === "run.status" && (e as any).data?.status === "succeeded")
+      !pushed().some(
+        (event) =>
+          event.type === "run.status" &&
+          (event.data as { status?: string } | null)?.status === "succeeded",
+      )
     ) {
       if (Date.now() - t0 > 5000)
         assert.fail("运行结束的事件没有推给 Go：" + JSON.stringify(pushed().map((e) => e.type)));

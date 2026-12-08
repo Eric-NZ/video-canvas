@@ -1,4 +1,4 @@
-import { createServer, type IncomingMessage, type Server } from "node:http";
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 
 /** 假的 Go 平台：记下每个请求，按路径返回预设的响应（标准信封 {code,msg,data}）。 */
@@ -27,7 +27,7 @@ export async function fakePlatform(): Promise<FakePlatform> {
     match: string;
     res: { status?: number; json?: unknown; text?: string; hang?: boolean };
   }> = [];
-  const hung = new Set<import("node:http").ServerResponse>();
+  const hung = new Set<ServerResponse>();
   const server: Server = createServer((req, res) => {
     let raw = "";
     req.on("data", (d) => (raw += d));
