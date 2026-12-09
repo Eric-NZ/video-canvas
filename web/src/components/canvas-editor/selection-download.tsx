@@ -5,6 +5,7 @@ import { ArrowDownToLine, Download, FileArchive, Files } from "lucide-react";
 import { toast } from "sonner";
 
 import { ChromeButton, ChromePill, ChromeTooltip } from "@/components/canvas/chrome/chrome";
+import { DialogSession } from "@/components/dialog-session";
 import { cn } from "@/lib/utils";
 import { useDownloadTaskTarget } from "@/components/canvas-workbench/download-task-slot";
 import { Button } from "@/components/ui/button";
@@ -233,72 +234,75 @@ export function useSelectionDownload(canvasId: string | undefined, readManifest:
     (job?.state === "ready" || job?.state === "failed" || job?.state === "expired") &&
     !!retryItems?.length;
 
+  const description =
+    job?.message ??
+    (job?.state === "ready"
+      ? `${job.included.length} 个可下载 · ${job.failed.length} 个失败`
+      : undefined);
+
   return {
     begin,
     entry: endpoint && job && <DownloadTaskEntry job={job} onClick={openJob} />,
     dialog: (
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent className="flex max-h-[85dvh] flex-col sm:max-w-md">
-          {job && (
-            <>
-              <DialogHeader>
-                <DialogTitle>{archiveHeading(job.state)}</DialogTitle>
-                <DialogDescription>
-                  {job.message ??
-                    (job.state === "ready"
-                      ? `${job.included.length} 个可下载 · ${job.failed.length} 个失败`
-                      : "关闭窗口不影响打包，完成后会自动下载。")}
-                </DialogDescription>
-              </DialogHeader>
-              {job.state === "running" && (
-                <div role="status" className="space-y-2">
-                  <ArchiveProgress processed={job.processed} total={job.total} />
-                  <p className="text-muted-foreground flex justify-between text-xs tabular-nums">
-                    <span>{statusError ? "暂时无法刷新进度，正在重试。" : "已处理"}</span>
-                    <span>
-                      {job.processed} / {job.total}
-                    </span>
-                  </p>
-                </div>
-              )}
-              {!!job.failed.length && (
-                <ul className="text-muted-foreground min-h-0 space-y-1 overflow-auto">
-                  {job.failed.map((item) => (
-                    <li key={item.asset_id} className="break-words">
-                      {item.label} · {item.reason}
-                    </li>
-                  ))}
-                </ul>
-              )}
-              {(canRetry || previous || job.state === "ready") && (
-                <DialogFooter>
-                  {canRetry && (
-                    <Button
-                      variant="outline"
-                      disabled={busy}
-                      onClick={() => void submit(retryItems ?? [], true)}
-                    >
-                      {job.failed.length ? "重试失败项" : "重新打包"}
-                    </Button>
-                  )}
-                  {previous && (
-                    <Button
-                      variant="outline"
-                      disabled={saving}
-                      onClick={() => void saveFile(previous.request_key)}
-                    >
-                      下载上一次 ZIP
-                    </Button>
-                  )}
-                  {job.state === "ready" && (
-                    <Button disabled={saving} onClick={() => void saveFile(job.request_key)}>
-                      {saving ? "正在下载…" : "下载 ZIP"}
-                    </Button>
-                  )}
-                </DialogFooter>
-              )}
-            </>
-          )}
+          <DialogSession open={open}>
+            {job && (
+              <>
+                <DialogHeader>
+                  <DialogTitle>{archiveHeading(job.state)}</DialogTitle>
+                  {description && <DialogDescription>{description}</DialogDescription>}
+                </DialogHeader>
+                {job.state === "running" && (
+                  <div role="status" className="space-y-2">
+                    <ArchiveProgress processed={job.processed} total={job.total} />
+                    <p className="text-muted-foreground flex justify-between text-xs tabular-nums">
+                      <span>{statusError ? "暂时无法刷新进度，正在重试。" : "已处理"}</span>
+                      <span>
+                        {job.processed} / {job.total}
+                      </span>
+                    </p>
+                  </div>
+                )}
+                {!!job.failed.length && (
+                  <ul className="text-muted-foreground min-h-0 space-y-1 overflow-auto">
+                    {job.failed.map((item) => (
+                      <li key={item.asset_id} className="break-words">
+                        {item.label} · {item.reason}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                {(canRetry || previous || job.state === "ready") && (
+                  <DialogFooter>
+                    {canRetry && (
+                      <Button
+                        variant="outline"
+                        disabled={busy}
+                        onClick={() => void submit(retryItems ?? [], true)}
+                      >
+                        {job.failed.length ? "重试失败项" : "重新打包"}
+                      </Button>
+                    )}
+                    {previous && (
+                      <Button
+                        variant="outline"
+                        disabled={saving}
+                        onClick={() => void saveFile(previous.request_key)}
+                      >
+                        下载上一次 ZIP
+                      </Button>
+                    )}
+                    {job.state === "ready" && (
+                      <Button disabled={saving} onClick={() => void saveFile(job.request_key)}>
+                        {saving ? "正在下载…" : "下载 ZIP"}
+                      </Button>
+                    )}
+                  </DialogFooter>
+                )}
+              </>
+            )}
+          </DialogSession>
         </DialogContent>
       </Dialog>
     ),

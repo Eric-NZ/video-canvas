@@ -261,3 +261,33 @@ test("打包中的入口带进度圈，打好后收起", async () => {
     await stop();
   }
 });
+
+test("打包中的弹窗不加「关闭窗口不影响打包」这类操作说明小字", async () => {
+  const dom = await installDom();
+  const { SelectionToolbar } = await import("@/components/canvas-editor/selection-toolbar");
+  const get = spyOn(service, "get").mockResolvedValue({
+    request_key: "job-a",
+    state: "running",
+    total: 2,
+    processed: 1,
+    included: [],
+    failed: [],
+  });
+  const { container, unmount } = await dom.mount(
+    <ReactFlowProvider>
+      <CanvasIdContext.Provider value="canvas-a">
+        <SelectionToolbar onFanOut={() => {}} onGroup={() => {}} />
+      </CanvasIdContext.Provider>
+    </ReactFlowProvider>,
+  );
+  try {
+    await dom.click(container.querySelector(entrySelector));
+    const dialog = dom.win.document.querySelector('[role="dialog"]');
+    expect(dialog?.textContent).toContain("正在打包");
+    expect(dialog?.textContent).not.toContain("关闭窗口");
+  } finally {
+    await unmount();
+    get.mockRestore();
+    dom.restore();
+  }
+});

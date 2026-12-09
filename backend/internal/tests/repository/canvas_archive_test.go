@@ -196,3 +196,48 @@ func TestCanvasArchiveExpiresPersistedReceipt(t *testing.T) {
 		t.Fatal("expired archive was downloadable")
 	}
 }
+
+// cancelAfterStore 在 ZIP 写进存储后立刻取消上下文，模拟 worker 在上传完成与写任务状态之间超时或被停掉。
+type cancelAfterStore struct {
+	archiveTestStore
+	cancel context.CancelFunc
+}
+
+func (s cancelAfterStore) StoreArchive(ctx context.Context, key string, body io.Reader, size int64) (uint64, string, error) {
+	id, stored, err := s.archiveTestStore.StoreArchive(ctx, key, body, size)
+	s.cancel()
+	return id, stored, err
+}
+
+// ZIP 已经上传、任务状态却没写成功（不是版本冲突）时，已上传的 ZIP 没有任何记录指向它，必须当场删掉，
+// 否则重试会再传一份新 key 的 ZIP，两份都永远回收不了。
+func TestCanvasArchiveDeletesStoredZipWhenFinishFails(t *testing.T) {
+	db := isolatedDB(t, &model.User{}, &model.CanvasProject{}, &model.CanvasViewer{}, &model.CanvasArchiveJob{})
+	canvas := model.CanvasProject{UserID: 7, Title: "选区",
+		PayloadJSON: datatypes.JSON(`{"nodes":[{"id":"image","type":"canvas","data":{"kind":"image","assetId":"41"}}],"edges":[]}`)}
+	if err := db.Create(&canvas).Error; err != nil {
+		t.Fatal(err)
+	}
+	store := archiveTestStore{}
+	attemptCtx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	archive := service.NewCanvasShareService(repository.NewCanvasShareRepository(db), archiveTestAssets{}, nil).
+		WithArchivePersistence(repository.NewCanvasArchiveRepository(db), archiveTestQueue{}).
+		WithArchiveStore(cancelAfterStore{archiveTestStore: store, cancel: cancel})
+	req := service.CanvasArchiveRequest{Key: "420e3ad7-7323-4bac-a994-43d7dc23d466",
+		Items: []service.CanvasArchiveItem{{AssetID: "41", Label: "当前画布"}}}
+	if _, err := archive.StartArchive(context.Background(), 7, canvas.ID, req); err != nil {
+		t.Fatal(err)
+	}
+	job, err := repository.NewCanvasArchiveRepository(db).ByKey(context.Background(), 7, canvas.ID, req.Key)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if err := archive.HandleCanvasArchiveAttempt(attemptCtx, job.ID, 1, false); err == nil {
+		t.Fatal("状态写入失败应返回错误，交给队列重试")
+	}
+	if len(store) != 0 {
+		t.Fatalf("已上传的 ZIP 成了孤儿对象，仍留着 %d 个", len(store))
+	}
+}

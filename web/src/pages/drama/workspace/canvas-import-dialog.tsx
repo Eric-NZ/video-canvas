@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router";
 import { toast } from "sonner";
 import { ArrowRight, Check, Loader2, RefreshCw, Workflow } from "lucide-react";
@@ -14,6 +14,7 @@ import {
   type DramaImportPreview,
   type DramaImportScope,
 } from "@/api/drama/canvas-import";
+import { DialogSession } from "@/components/dialog-session";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -39,9 +40,52 @@ const CONTENT_LABEL: Record<DramaImportContent, string> = {
 };
 
 export function CanvasImportDialog() {
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const close = useCallback(() => setOpen(false), []);
+  // 提交中不让关，免得丢掉还没确认的创建结果
+  const handleOpenChange = (nextOpen: boolean) => {
+    if (busy) return;
+    setOpen(nextOpen);
+  };
+
+  return (
+    <Dialog open={open} onOpenChange={handleOpenChange}>
+      <DialogTrigger
+        render={
+          <Button
+            variant="outline"
+            size="icon-sm"
+            aria-label="转到画布"
+            title="从当前短剧创建独立画布"
+          />
+        }
+      >
+        <Workflow />
+      </DialogTrigger>
+      <DialogContent className="flex max-h-[min(88vh,820px)] flex-col overflow-hidden sm:max-w-2xl">
+        <DialogSession open={open}>
+          <ImportBody open={open} busy={busy} onBusyChange={setBusy} onClose={close} />
+        </DialogSession>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+/** 弹窗正文：每次打开重新挂载，范围、预览和缺口确认都从头开始（coding-standards 6.3） */
+function ImportBody({
+  open,
+  busy,
+  onBusyChange: setBusy,
+  onClose,
+}: {
+  open: boolean;
+  busy: boolean;
+  onBusyChange: (busy: boolean) => void;
+  onClose: () => void;
+}) {
   const { drama, save } = useWorkspace();
   const navigate = useNavigate();
-  const [open, setOpen] = useState(false);
   const [scope, setScope] = useState<DramaImportScope>({ episodes: [], content: ALL_CONTENT });
   const [customTitle, setCustomTitle] = useState<string>();
   const title = customTitle ?? defaultImportTitle(drama.title, scope.episodes);
@@ -49,23 +93,29 @@ export function CanvasImportDialog() {
   const [job, setJob] = useState<DramaImportJob | null>(null);
   const [history, setHistory] = useState<DramaImportJob[]>([]);
   const [acceptedGaps, setAcceptedGaps] = useState(false);
-  const [busy, setBusy] = useState(false);
   const [loadingHistory, setLoadingHistory] = useState(false);
   const [pendingRequest, setPendingRequest] = useState<CreateDramaImport | null>(null);
   const working = useRef(false);
 
-  const refreshHistory = async () => {
-    setLoadingHistory(true);
-    try {
-      const items = await listDramaCanvasImports(drama.id);
-      setHistory(items);
-      setJob(items.find((item) => item.status === "queued") ?? null);
-    } catch {
-      setHistory([]);
-    } finally {
-      setLoadingHistory(false);
-    }
-  };
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      setLoadingHistory(true);
+      try {
+        const items = await listDramaCanvasImports(drama.id);
+        if (cancelled) return;
+        setHistory(items);
+        setJob(items.find((item) => item.status === "queued") ?? null);
+      } catch {
+        if (!cancelled) setHistory([]);
+      } finally {
+        if (!cancelled) setLoadingHistory(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [drama.id]);
 
   useEffect(() => {
     if (!open || job?.status !== "queued") return;
@@ -82,7 +132,7 @@ export function CanvasImportDialog() {
       setPreview(null);
       setHistory((items) => [current, ...items.filter((item) => item.id !== current.id)]);
       if (current.status === "succeeded" && current.canvas_id) {
-        setOpen(false);
+        onClose();
         navigate(`/canvas/${encodeURIComponent(current.canvas_id)}`);
       }
     };
@@ -91,7 +141,7 @@ export function CanvasImportDialog() {
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [drama.id, job, navigate, open]);
+  }, [drama.id, job, navigate, onClose, open]);
 
   const requestPreview = async () => {
     if (save !== "saved" || working.current || pendingRequest) return;
@@ -129,7 +179,7 @@ export function CanvasImportDialog() {
       setHistory((items) => [accepted, ...items.filter((item) => item.id !== accepted.id)]);
       setPendingRequest(null);
       if (accepted.status === "succeeded" && accepted.canvas_id) {
-        setOpen(false);
+        onClose();
         navigate(`/canvas/${encodeURIComponent(accepted.canvas_id)}`);
       }
     } catch (error) {
@@ -169,212 +219,186 @@ export function CanvasImportDialog() {
   const [latestFinished, ...earlier] = history.filter(
     (item) => item.status === "succeeded" && item.canvas_id,
   );
-  const handleOpenChange = (nextOpen: boolean) => {
-    if (busy) return;
-    setOpen(nextOpen);
-    if (nextOpen && !loadingHistory) void refreshHistory();
-  };
   const canSubmit =
     !busy && !loadingHistory && save === "saved" && !!title.trim() && !!scope.content.length;
   const recovering = pendingRequest !== null && !busy;
 
   return (
-    <Dialog open={open} onOpenChange={handleOpenChange}>
-      <DialogTrigger
-        render={
-          <Button
-            variant="outline"
-            size="icon-sm"
-            aria-label="转到画布"
-            title="从当前短剧创建独立画布"
-          />
-        }
-      >
-        <Workflow />
-      </DialogTrigger>
-      <DialogContent className="flex max-h-[min(88vh,820px)] flex-col overflow-hidden sm:max-w-2xl">
-        <DialogHeader>
-          <DialogTitle>从短剧创建独立画布</DialogTitle>
-        </DialogHeader>
-        <div className="-mx-4 grid min-h-0 flex-1 content-start gap-4 overflow-y-auto px-4">
-          {job?.status === "queued" ? (
-            <div
-              className="flex items-start gap-3 rounded-xl border p-4"
-              role="status"
-              aria-live="polite"
-            >
-              <Loader2 className="text-muted-foreground mt-0.5 size-4 animate-spin" />
-              <div className="min-w-0">
-                <p className="font-medium">正在创建画布</p>
-                <p className="text-muted-foreground mt-1 text-xs">
-                  可关闭窗口，完成后从短剧工作室的「最近导出」返回。
-                </p>
-              </div>
-            </div>
-          ) : (
-            <>
-              <label className="grid gap-1.5 text-sm font-medium" htmlFor="drama-import-title">
-                画布名称
-                <input
-                  id="drama-import-title"
-                  maxLength={MAX_TITLE_LENGTH}
-                  value={title}
-                  disabled={busy || recovering}
-                  onChange={(event) => setCustomTitle(event.target.value)}
-                  className="border-input bg-background focus-visible:border-ring focus-visible:ring-ring/50 h-9 w-full rounded-md border px-3 text-sm shadow-xs outline-none focus-visible:ring-3"
-                />
-              </label>
-              <fieldset className="space-y-2" disabled={busy || recovering}>
-                <legend className="text-sm font-medium">导入范围</legend>
-                <div className="flex flex-wrap gap-2">
+    <>
+      <DialogHeader>
+        <DialogTitle>从短剧创建独立画布</DialogTitle>
+      </DialogHeader>
+      <div className="-mx-4 grid min-h-0 flex-1 content-start gap-4 overflow-y-auto px-4">
+        {job?.status === "queued" ? (
+          <div
+            className="flex items-start gap-3 rounded-xl border p-4"
+            role="status"
+            aria-live="polite"
+          >
+            <Loader2 className="text-muted-foreground mt-0.5 size-4 animate-spin" />
+            <p className="min-w-0 font-medium">正在创建画布</p>
+          </div>
+        ) : (
+          <>
+            <label className="grid gap-1.5 text-sm font-medium" htmlFor="drama-import-title">
+              画布名称
+              <input
+                id="drama-import-title"
+                maxLength={MAX_TITLE_LENGTH}
+                value={title}
+                disabled={busy || recovering}
+                onChange={(event) => setCustomTitle(event.target.value)}
+                className="border-input bg-background focus-visible:border-ring focus-visible:ring-ring/50 h-9 w-full rounded-md border px-3 text-sm shadow-xs outline-none focus-visible:ring-3"
+              />
+            </label>
+            <fieldset className="space-y-2" disabled={busy || recovering}>
+              <legend className="text-sm font-medium">导入范围</legend>
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  size="sm"
+                  aria-pressed={scope.episodes.length === 0}
+                  variant={scope.episodes.length === 0 ? "default" : "outline"}
+                  onClick={() => {
+                    setScope((value) => ({ ...value, episodes: [] }));
+                    setPreview(null);
+                  }}
+                >
+                  整部短剧 · 默认
+                </Button>
+                {drama.episodes.map((episode) => (
                   <Button
+                    key={episode.no}
                     size="sm"
-                    aria-pressed={scope.episodes.length === 0}
-                    variant={scope.episodes.length === 0 ? "default" : "outline"}
-                    onClick={() => {
-                      setScope((value) => ({ ...value, episodes: [] }));
-                      setPreview(null);
-                    }}
+                    aria-pressed={scope.episodes.includes(episode.no)}
+                    title={episode.title}
+                    variant={scope.episodes.includes(episode.no) ? "default" : "outline"}
+                    onClick={() => toggleEpisode(episode.no)}
                   >
-                    整部短剧 · 默认
+                    第 {episode.no} 集
                   </Button>
-                  {drama.episodes.map((episode) => (
+                ))}
+              </div>
+            </fieldset>
+            <fieldset className="space-y-2" disabled={busy || recovering}>
+              <legend className="text-sm font-medium">带走的内容</legend>
+              {ALL_CONTENT.map((item) => (
+                <div key={item} className="flex items-center gap-2">
+                  <Checkbox
+                    id={`import-${item}`}
+                    checked={scope.content.includes(item)}
+                    onCheckedChange={() => toggleContent(item)}
+                  />
+                  <Label htmlFor={`import-${item}`}>{CONTENT_LABEL[item]}</Label>
+                </div>
+              ))}
+            </fieldset>
+            {preview && (
+              <div className="space-y-3 rounded-xl border p-4">
+                <div className="flex items-center justify-between gap-3">
+                  <div>
+                    <p className="font-medium">
+                      {preview.report.partial ? "局部导入预览" : "完整承接预览"}
+                    </p>
+                    <p className="text-muted-foreground mt-1 text-xs">
+                      {preview.report.groups} 组 · {preview.report.nodes} 节点 ·{" "}
+                      {preview.report.relations} 条连线 · {preview.report.versions} 个候选版本
+                    </p>
+                  </div>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    disabled={!canSubmit || recovering}
+                    onClick={requestPreview}
+                  >
+                    <RefreshCw className="mr-1 size-3.5" />
+                    刷新
+                  </Button>
+                </div>
+                {preview.report.gaps.length > 0 && (
+                  <IssueList title="需确认的素材或关系缺口" items={preview.report.gaps} />
+                )}
+                {preview.report.scope_omissions.length > 0 && (
+                  <IssueList title="未映射关系" items={preview.report.scope_omissions} />
+                )}
+                {preview.report.pending.length > 0 && (
+                  <IssueList title="快照时仍在运行" items={preview.report.pending} />
+                )}
+                {preview.report.gaps.length > 0 && (
+                  <label className="flex items-center gap-2 text-sm">
+                    <Checkbox
+                      checked={acceptedGaps}
+                      disabled={busy || recovering}
+                      onCheckedChange={(checked) => setAcceptedGaps(checked === true)}
+                    />
+                    我已查看缺口，仍要创建并标记为有缺口
+                  </label>
+                )}
+              </div>
+            )}
+            {job?.status === "failed" && (
+              <p className="text-destructive text-sm" role="alert">
+                创建失败。刷新预览后可重新创建。
+              </p>
+            )}
+            {save !== "saved" && (
+              <p role="status" className="text-muted-foreground text-sm">
+                短剧改动保存后即可创建画布。
+              </p>
+            )}
+            {latestFinished && (
+              <Button
+                variant="link"
+                className="h-auto justify-start p-0"
+                onClick={() => navigate(`/canvas/${encodeURIComponent(latestFinished.canvas_id!)}`)}
+              >
+                打开最近创建的「{latestFinished.title}」<ArrowRight className="ml-1 size-3.5" />
+              </Button>
+            )}
+            {earlier.length > 0 && (
+              <details className="text-sm">
+                <summary className="cursor-pointer">更早创建的画布</summary>
+                <div className="mt-2 grid gap-2">
+                  {earlier.map((item) => (
                     <Button
-                      key={episode.no}
+                      key={item.id}
+                      variant="ghost"
                       size="sm"
-                      aria-pressed={scope.episodes.includes(episode.no)}
-                      title={episode.title}
-                      variant={scope.episodes.includes(episode.no) ? "default" : "outline"}
-                      onClick={() => toggleEpisode(episode.no)}
+                      className="justify-start"
+                      onClick={() => navigate(`/canvas/${encodeURIComponent(item.canvas_id!)}`)}
                     >
-                      第 {episode.no} 集
+                      {item.title}
                     </Button>
                   ))}
                 </div>
-              </fieldset>
-              <fieldset className="space-y-2" disabled={busy || recovering}>
-                <legend className="text-sm font-medium">带走的内容</legend>
-                {ALL_CONTENT.map((item) => (
-                  <div key={item} className="flex items-center gap-2">
-                    <Checkbox
-                      id={`import-${item}`}
-                      checked={scope.content.includes(item)}
-                      onCheckedChange={() => toggleContent(item)}
-                    />
-                    <Label htmlFor={`import-${item}`}>{CONTENT_LABEL[item]}</Label>
-                  </div>
-                ))}
-              </fieldset>
-              {preview && (
-                <div className="space-y-3 rounded-xl border p-4">
-                  <div className="flex items-center justify-between gap-3">
-                    <div>
-                      <p className="font-medium">
-                        {preview.report.partial ? "局部导入预览" : "完整承接预览"}
-                      </p>
-                      <p className="text-muted-foreground mt-1 text-xs">
-                        {preview.report.groups} 组 · {preview.report.nodes} 节点 ·{" "}
-                        {preview.report.relations} 条连线 · {preview.report.versions} 个候选版本
-                      </p>
-                    </div>
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      disabled={!canSubmit || recovering}
-                      onClick={requestPreview}
-                    >
-                      <RefreshCw className="mr-1 size-3.5" />
-                      刷新
-                    </Button>
-                  </div>
-                  {preview.report.gaps.length > 0 && (
-                    <IssueList title="需确认的素材或关系缺口" items={preview.report.gaps} />
-                  )}
-                  {preview.report.scope_omissions.length > 0 && (
-                    <IssueList title="未映射关系" items={preview.report.scope_omissions} />
-                  )}
-                  {preview.report.pending.length > 0 && (
-                    <IssueList title="快照时仍在运行" items={preview.report.pending} />
-                  )}
-                  {preview.report.gaps.length > 0 && (
-                    <label className="flex items-center gap-2 text-sm">
-                      <Checkbox
-                        checked={acceptedGaps}
-                        disabled={busy || recovering}
-                        onCheckedChange={(checked) => setAcceptedGaps(checked === true)}
-                      />
-                      我已查看缺口，仍要创建并标记为有缺口
-                    </label>
-                  )}
-                </div>
-              )}
-              {job?.status === "failed" && (
-                <p className="text-destructive text-sm" role="alert">
-                  创建失败。刷新预览后可重新创建。
-                </p>
-              )}
-              {save !== "saved" && (
-                <p role="status" className="text-muted-foreground text-sm">
-                  短剧改动保存后即可创建画布。
-                </p>
-              )}
-              {latestFinished && (
-                <Button
-                  variant="link"
-                  className="h-auto justify-start p-0"
-                  onClick={() =>
-                    navigate(`/canvas/${encodeURIComponent(latestFinished.canvas_id!)}`)
-                  }
-                >
-                  打开最近创建的「{latestFinished.title}」<ArrowRight className="ml-1 size-3.5" />
-                </Button>
-              )}
-              {earlier.length > 0 && (
-                <details className="text-sm">
-                  <summary className="cursor-pointer">更早创建的画布</summary>
-                  <div className="mt-2 grid gap-2">
-                    {earlier.map((item) => (
-                      <Button
-                        key={item.id}
-                        variant="ghost"
-                        size="sm"
-                        className="justify-start"
-                        onClick={() => navigate(`/canvas/${encodeURIComponent(item.canvas_id!)}`)}
-                      >
-                        {item.title}
-                      </Button>
-                    ))}
-                  </div>
-                </details>
-              )}
-            </>
-          )}
-        </div>
-        {job?.status !== "queued" && (
-          <DialogFooter className="shrink-0">
-            {preview ? (
-              <Button
-                disabled={
-                  !recovering && (!canSubmit || (preview.report.gaps.length > 0 && !acceptedGaps))
-                }
-                onClick={create}
-              >
-                {busy ? (
-                  <Loader2 className="mr-2 size-4 animate-spin" />
-                ) : (
-                  <Check className="mr-2 size-4" />
-                )}
-                {recovering ? "恢复创建结果" : "创建独立画布"}
-              </Button>
-            ) : (
-              <Button disabled={!canSubmit} onClick={requestPreview}>
-                {busy && <Loader2 className="mr-2 size-4 animate-spin" />}查看导入预览
-              </Button>
+              </details>
             )}
-          </DialogFooter>
+          </>
         )}
-      </DialogContent>
-    </Dialog>
+      </div>
+      {job?.status !== "queued" && (
+        <DialogFooter className="shrink-0">
+          {preview ? (
+            <Button
+              disabled={
+                !recovering && (!canSubmit || (preview.report.gaps.length > 0 && !acceptedGaps))
+              }
+              onClick={create}
+            >
+              {busy ? (
+                <Loader2 className="mr-2 size-4 animate-spin" />
+              ) : (
+                <Check className="mr-2 size-4" />
+              )}
+              {recovering ? "恢复创建结果" : "创建独立画布"}
+            </Button>
+          ) : (
+            <Button disabled={!canSubmit} onClick={requestPreview}>
+              {busy && <Loader2 className="mr-2 size-4 animate-spin" />}查看导入预览
+            </Button>
+          )}
+        </DialogFooter>
+      )}
+    </>
   );
 }
 

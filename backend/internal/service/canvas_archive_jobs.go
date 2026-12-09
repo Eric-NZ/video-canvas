@@ -369,12 +369,14 @@ func (s *CanvasShareService) publishArchive(ctx context.Context, job *model.Canv
 		return err
 	}
 	err = s.archiveRepo.Finish(ctx, job, "ready", "", archiveKey, storageID, included, failed, time.Now().Add(canvasArchiveTTL))
-	if errors.Is(err, repository.ErrRevisionConflict) {
+	if err != nil {
+		// 状态没写成功（版本冲突、数据库故障、上下文被取消）时没有任何记录指向这个 ZIP，
+		// 留着只会变成回收不了的孤儿；队列重试会重新打一份。取消时用脱离取消的上下文才删得掉。
 		cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 		defer cancel()
 		return errors.Join(err, s.archiveStore.DeleteStored(cleanupCtx, storageID, archiveKey))
 	}
-	return err
+	return nil
 }
 
 func (s *CanvasShareService) finishArchiveFailure(ctx context.Context, job *model.CanvasArchiveJob, cause error) error {

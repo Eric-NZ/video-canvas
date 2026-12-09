@@ -129,3 +129,62 @@ test("从纯图标入口打开转换弹窗，默认名称随导入范围变化",
     history.mockRestore();
   }
 });
+
+const workspaceOf = () =>
+  ({
+    drama: { id: "drama-1", title: "试播短剧", episodes: [{ no: 1, title: "开场" }] },
+    save: "saved",
+  }) as unknown as DramaWorkspace;
+
+test("创建中只显示进度，不加「可关闭窗口」这类操作说明小字", async () => {
+  const queued = { id: "job-1", status: "queued", title: "试播短剧 · 全剧" };
+  const get = spyOn(service, "get").mockImplementation(async (url: string) =>
+    url.endsWith("/canvas-imports") ? [queued] : queued,
+  );
+  const mounted = await dom.mount(
+    <MemoryRouter>
+      <DramaWorkspaceContext.Provider value={workspaceOf()}>
+        <CanvasImportDialog />
+      </DramaWorkspaceContext.Provider>
+    </MemoryRouter>,
+  );
+  try {
+    await dom.click(mounted.container.querySelector('button[aria-label="转到画布"]'));
+    const content = dom.win.document.querySelector('[data-slot="dialog-content"]');
+    expect(content?.textContent).toContain("正在创建画布");
+    expect(content?.textContent).not.toContain("可关闭窗口");
+    expect(content?.textContent).not.toContain("最近导出");
+  } finally {
+    await mounted.unmount();
+    get.mockRestore();
+  }
+});
+
+test("关闭再打开，导入范围和画布名称从头开始，不带着上次的选择", async () => {
+  const get = spyOn(service, "get").mockResolvedValue([]);
+  const mounted = await dom.mount(
+    <MemoryRouter>
+      <DramaWorkspaceContext.Provider value={workspaceOf()}>
+        <CanvasImportDialog />
+      </DramaWorkspaceContext.Provider>
+    </MemoryRouter>,
+  );
+  const trigger = () => mounted.container.querySelector('button[aria-label="转到画布"]');
+  const title = () => dom.win.document.querySelector<HTMLInputElement>("#drama-import-title");
+  const inDialog = (label: string) =>
+    Array.from(dom.win.document.querySelectorAll('[role="dialog"] button')).find((button) =>
+      button.textContent?.includes(label),
+    );
+  try {
+    await dom.click(trigger());
+    await dom.click(inDialog("第 1 集"));
+    expect(title()?.value).toBe("试播短剧 · 第 1 集");
+
+    await dom.click(inDialog("Close"));
+    await dom.click(trigger());
+    expect(title()?.value).toBe("试播短剧 · 全剧");
+  } finally {
+    await mounted.unmount();
+    get.mockRestore();
+  }
+});
