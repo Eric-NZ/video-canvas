@@ -68,7 +68,7 @@ export interface StartRunRequest {
   collaboration_epoch?: CollaborationEpoch;
   agent_model_key?: string;
   /** 图片附件：只带素材 id，归属、格式、大小由 Go 校验 */
-  attachments?: unknown;
+  attachments?: Array<{ asset_id: string }>;
 }
 
 /** 一条消息最多几张图片附件（和 Go、前端一致） */
@@ -332,7 +332,7 @@ export class AgentApiService {
     userId: string,
     runId: string,
     message: string,
-    attachments?: unknown,
+    attachments?: Array<{ asset_id: string }>,
   ): Promise<void> {
     const run = this.#run(userId, runId);
     const msg = message.trim();

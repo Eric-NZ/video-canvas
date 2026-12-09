@@ -1,4 +1,3 @@
-import { startEffectRequest } from "@/utils/requests/start-effect-request";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Loader2, RefreshCw } from "lucide-react";
 import { toast } from "sonner";
@@ -96,7 +95,7 @@ export function PullModelsDialog({
   }, [aliveRef, channel.key]);
 
   useEffect(() => {
-    return startEffectRequest(pull);
+    void pull();
   }, [pull]);
 
   const models = state.kind === "ready" ? state.models : NO_MODELS;

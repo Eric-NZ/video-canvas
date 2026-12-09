@@ -860,7 +860,7 @@
   },
   {
     "name": "drama_read",
-    "description": "读取当前短剧：overview 为项目、大纲、人物和各集摘要；episode 为单集全文；segments 为单集片段列表。修改前先读相关范围。用户可在短剧工作室顶栏点击「转到画布」图标预览并创建独立画布。默认名称随集数范围变化，用户可手动改名。转入后用画布工具和画布节点的编号继续创作。",
+    "description": "读取当前短剧：overview 为项目、大纲、人物和各集摘要；episode 为单集全文；segments 为单集片段列表。修改前先读相关范围。",
     "parameters": {"type":"object","required":["scope"],"additionalProperties":false,"properties":{"scope":{"type":"string","enum":["overview","episode","segments"]},"episode_no":{"type":"integer","minimum":1,"maximum":100000}}}
   },
   {

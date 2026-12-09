@@ -40,7 +40,7 @@ export function InfoCard({ item }: { item: SkillItem }) {
         </dd>
         <dt className="text-muted-foreground">生效版本</dt>
         <dd className="tabular-nums">
-          {item.active_version === null || item.active_version === undefined ? (
+          {item.active_version == null ? (
             "—"
           ) : (
             <>

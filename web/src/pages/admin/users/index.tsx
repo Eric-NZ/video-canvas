@@ -1,5 +1,4 @@
 import { useAdminConfigChanged } from "@/hooks/use-admin-config-changed";
-import { useStateForScope } from "@/hooks/use-state-for-scope";
 import { Loader2, X } from "lucide-react";
 import { MotionConfig } from "motion/react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -102,11 +101,11 @@ export default function UsersPage() {
   const [qInput, setQInput] = useDebouncedSearch(list.q, setQ);
 
   // ---------------------------------------------------------------- 勾选（只在当前页，换页 / 筛选后清空）
-  const scope = [list.q, list.status, list.role, page, list.pageSize];
-  const [selected, setSelected] = useStateForScope<Set<number>>(scope, new Set());
+  const [selected, setSelected] = useState<Set<number>>(() => new Set());
   const lastChecked = useRef<number | null>(null);
   const [bulkCreditOpen, setBulkCreditOpen] = useState(false);
   useEffect(() => {
+    setSelected(new Set());
     lastChecked.current = null;
   }, [list.q, list.status, list.role, page, list.pageSize]);
 
@@ -135,12 +134,12 @@ export default function UsersPage() {
         }),
       onTogglePage: (checked: boolean) => setSelected(checked ? new Set(pageIds) : new Set()),
     }),
-    [pageIds, selectedUsers, setSelected],
+    [pageIds, selectedUsers],
   );
   const clearSelection = useCallback(() => {
     setSelected(new Set());
     lastChecked.current = null;
-  }, [setSelected]);
+  }, []);
 
   // ---------------------------------------------------------------- 弹窗：打开 / 关闭 / 上一个下一个
   const index = userId === null ? -1 : pageIds.indexOf(userId);

@@ -2,7 +2,6 @@ import type { FlowNode } from "@/types";
 
 import { absolutePosition, isGroupNode } from "./group";
 import { DEFAULT_NODE_SIZE } from "./placement";
-import { activeSelectionMedia } from "./selection-media";
 
 /** 节点没测量出高度时按这个值估算行高容差的基准 */
 const FALLBACK_NODE_HEIGHT = DEFAULT_NODE_SIZE.height;
@@ -35,12 +34,9 @@ export function collectPreviewItems(nodes: FlowNode[]): PreviewItem[] {
   const picked: Array<PositionedPreviewItem & { height: number }> = [];
   for (const node of nodes) {
     if (isGroupNode(node)) continue;
-    const { kind, label, fileName } = node.data;
-    const character = kind === "character" ? activeSelectionMedia(node.data) : undefined;
-    const src = kind === "character" ? character?.src : node.data.src;
-    const mediaType = character?.kind ?? node.data.mediaType;
+    const { src, mediaType, kind, label, fileName } = node.data;
     if (!src || (mediaType !== "image" && mediaType !== "video")) continue;
-    if (kind !== "image" && kind !== "video" && kind !== "character") continue;
+    if (kind !== "image" && kind !== "video") continue;
     picked.push({
       id: node.id,
       src,

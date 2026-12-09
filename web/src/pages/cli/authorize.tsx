@@ -1,4 +1,3 @@
-import { startEffectRequest } from "@/utils/requests/start-effect-request";
 import { useCallback, useEffect, useState } from "react";
 import { CircleCheckBig, CircleSlash, Loader2, Terminal } from "lucide-react";
 import { useLocation, useNavigate, useSearchParams } from "react-router";
@@ -91,7 +90,7 @@ export default function CLIAuthorize() {
   );
 
   useEffect(() => {
-    if (queryCode) return startEffectRequest(() => void load(queryCode, true));
+    if (queryCode) void load(queryCode, true);
   }, [queryCode, load]);
 
   const decide = async (allow: boolean) => {

@@ -576,10 +576,7 @@ describe("画布协作增量", () => {
       current = applyCollaborationChanges(initial, [
         { kind: "node", id: "first", fields: { "data.label": "本地" } },
       ]);
-      let saving: Promise<boolean> | undefined;
-      await dom.act(() => {
-        saving = flush!();
-      });
+      const saving = flush!();
       const batch = await started.promise;
       await dom.act(async () => {
         dispatchCanvasRoomMessage({

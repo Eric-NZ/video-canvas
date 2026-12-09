@@ -13,7 +13,7 @@ import {
   ChevronDown,
   Columns3,
   Copy,
-  FileDown,
+  Download,
   Grid2x2,
   LayoutGrid,
   Rows3,
@@ -38,14 +38,10 @@ import type { CanvasEdge, CanvasNode, FlowNode, PendingGroup } from "@/types";
 import { arrangeNodes, type ArrangeMode } from "@/utils/canvas/arrange";
 import { absolutePosition, isGroupNode, localizePositions } from "@/utils/canvas/group";
 import { canvasNodeSize } from "@/utils/canvas/node-frame";
-import { useCurrentCanvasId } from "@/utils/canvas/canvas-id";
-import { selectionMediaManifest } from "@/utils/canvas/selection-media";
 
 import { animatePositions } from "./arrange-animation";
 import { MOD } from "./keys";
 import { SelectionFanHandle } from "./selection-fan-handle";
-import { SelectionDownloadButton, useSelectionDownload } from "./selection-download";
-import { SelectionFilingButton } from "./selection-filing";
 import { duplicateSelection } from "./use-canvas-shortcuts";
 
 /** 选框比节点外沿多出的留白（画布单位），要包住卡片上方的标题行 */
@@ -141,27 +137,19 @@ const ARRANGE_OPTIONS: { mode: ArrangeMode; label: string; icon: typeof Rows3 }[
   { mode: "grid", label: "网格排列", icon: Grid2x2 },
 ];
 
-type SelectionToolbarProps = {
-  /** 从选框右侧的「+」拉出或点击：交给画布弹种类菜单，引用被选中的节点 */
-  onFanOut: (screen: XYPosition, group: PendingGroup) => void;
-  /** 把选中的节点打成组 */
-  onGroup: () => void;
-};
-
 /**
  * 多选时的选区工具条（参考 neoWow）：浮在选区上方，不随缩放变化。
  * 节点数 | 整理布局 | 复制 | 下载 | 删除。
  */
-export function SelectionToolbar(props: SelectionToolbarProps) {
-  const canvasId = useCurrentCanvasId();
-  return <CanvasSelectionToolbar key={canvasId} canvasId={canvasId} {...props} />;
-}
-
-function CanvasSelectionToolbar({
-  canvasId,
+export function SelectionToolbar({
   onFanOut,
   onGroup,
-}: SelectionToolbarProps & { canvasId: string | undefined }) {
+}: {
+  /** 从选框右侧的「+」拉出或点击：交给画布弹种类菜单，引用被选中的节点 */
+  onFanOut: (screen: XYPosition, group: PendingGroup) => void;
+  /** 把选中的节点打成组 */
+  onGroup: () => void;
+}) {
   const key = useStore(selectedKey);
   const ids = key ? key.split(",") : [];
   const { getNodes, setNodes, setEdges, deleteElements, getEdges } = useReactFlow<
@@ -169,9 +157,6 @@ function CanvasSelectionToolbar({
     CanvasEdge
   >();
   const zoom = useStore((state) => state.transform[2]);
-  const selectedNodes = useStore((state) => state.nodes);
-  const manifest = manifestOf(selectedNodes as FlowNode[]);
-  const zip = useSelectionDownload(canvasId, () => manifestOf(getNodes()));
 
   const arrange = useCallback(
     (mode: ArrangeMode) => {
@@ -213,18 +198,10 @@ function CanvasSelectionToolbar({
     toast(`已删除 ${nodes.length} 个节点`, { description: `${MOD}Z 可以恢复` });
   }, [deleteElements, getEdges, getNodes]);
 
-  if (ids.length < 2)
-    return (
-      <>
-        {zip.entry}
-        {zip.dialog}
-      </>
-    );
+  if (ids.length < 2) return null;
 
   return (
     <>
-      {zip.entry}
-      {zip.dialog}
       <SelectionFrame ids={ids} onFanOut={onFanOut} />
       <NodeToolbar
         data-overview-control
@@ -272,13 +249,9 @@ function CanvasSelectionToolbar({
                 <Copy />
               </ChromeButton>
             </ChromeTooltip>
-            {canvasId && (
-              <SelectionDownloadButton count={manifest.files.length} onClick={zip.begin} />
-            )}
-            <SelectionFilingButton files={manifest.files} />
-            <ChromeTooltip label="逐个下载素材">
-              <ChromeButton size="lg" aria-label="逐个下载素材" onClick={download}>
-                <FileDown />
+            <ChromeTooltip label="下载素材">
+              <ChromeButton size="lg" aria-label="下载素材" onClick={download}>
+                <Download />
               </ChromeButton>
             </ChromeTooltip>
             <ChromeTooltip label="删除" shortcut="⌫">
@@ -295,11 +268,5 @@ function CanvasSelectionToolbar({
         </motion.div>
       </NodeToolbar>
     </>
-  );
-}
-
-function manifestOf(nodes: FlowNode[]) {
-  return selectionMediaManifest(
-    nodes.flatMap((node) => (node.selected && node.type === "canvas" ? [node.data] : [])),
   );
 }

@@ -38,14 +38,10 @@ import { canReplaceImage } from "@/utils/canvas/fill-upload";
 import { canAddToLibrary } from "@/utils/canvas/library-entry";
 import { toolbarGate } from "@/utils/canvas/node-toolbar-state";
 import { outpaintModels } from "@/utils/canvas/outpaint-node";
-import { activeSelectionMedia } from "@/utils/canvas/selection-media";
 import { supportsTrim, UNSUPPORTED_TRIM_MESSAGE } from "@/utils/canvas/trim-engine";
 
 import { resolveToolbar, useNodeExtensions } from "./extensions";
 import { useNodePreview } from "./preview-context";
-import { NodeFilingButton } from "./selection-filing";
-import { CharacterEpisodeUsage } from "./character-episode-usage";
-import { ImportedRelationDetails } from "./imported-relation-details";
 
 /** 标题行（13px 字加 8px 间距）在画布 100% 时离卡片顶边的高度，随缩放一起缩 */
 const TITLE_ROW_HEIGHT = 28;
@@ -120,33 +116,11 @@ export function NodeOverlays({
   /** 「加入资产库」的文件夹选择器是否打开 */
   const [pickingFolder, setPickingFolder] = useState(false);
   const [vocalSource, setVocalSource] = useState<string | null>(null);
-  const imageTools = data.kind === "image" || data.kind === "character";
-  const characterImage = data.kind === "character" ? activeSelectionMedia(data) : undefined;
-  const mediaData = characterImage
-    ? {
-        ...data,
-        src: characterImage.src,
-        assetId: characterImage.assetId,
-        mediaType: characterImage.kind,
-      }
-    : data;
-  const imageModels = useRemoteModels("image", imageTools);
+  const imageModels = useRemoteModels("image", data.kind === "image");
 
   const config = NODE_TOOLBAR[data.kind];
-  const gate = toolbarGate(
-    data.kind === "character" && !characterImage
-      ? { ...data, src: undefined, outputs: undefined, importedOutputs: undefined }
-      : mediaData,
-  );
-  const hasEpisodeUsage =
-    data.kind === "character" && !!data.character?.episodeUsage?.available.length;
-  const importedRelations = data.importedRelations?.length ? data.importedRelations : undefined;
-  const toolbarMode = resolveToolbar(
-    gate,
-    data,
-    hasEpisodeUsage || importedRelations ? () => true : toolbarVisible,
-    readOnly,
-  );
+  const gate = toolbarGate(data);
+  const toolbarMode = resolveToolbar(gate, data, toolbarVisible, readOnly);
   /** 点「扩图」：只进入扩图模式、摆出框和面板，不生成任何图片；没有能做扩图的模型就不进 */
   const startOutpaint = useCallback(() => {
     if (imageModels.status !== "ready") {
@@ -192,38 +166,39 @@ export function NodeOverlays({
     }
     if (!enterFramePick(id)) toast("另一段视频正在编码，请先等它完成");
   }, [enterFramePick, id]);
-  const onAction = imageTools
-    ? {
-        edit: startDoodle,
-        outpaint: startOutpaint,
-        "grid-2x2": () => startGridSplit(2, 2),
-        "grid-3x3": () => startGridSplit(3, 3),
-        "grid-4x4": () => startGridSplit(4, 4),
-        "grid-5x5": () => startGridSplit(5, 5),
-      }
-    : data.kind === "video"
+  const onAction =
+    data.kind === "image"
       ? {
-          trim: startTrim,
-          "frame-first": () => void captureQuick(id, "first"),
-          "frame-last": () => void captureQuick(id, "last"),
-          "frame-custom": startFramePick,
+          edit: startDoodle,
+          outpaint: startOutpaint,
+          "grid-2x2": () => startGridSplit(2, 2),
+          "grid-3x3": () => startGridSplit(3, 3),
+          "grid-4x4": () => startGridSplit(4, 4),
+          "grid-5x5": () => startGridSplit(5, 5),
         }
-      : data.kind === "storyboard"
-        ? { "edit-storyboard": () => useStoryboardEditor.getState().open(id) }
-        : data.kind === "audio"
-          ? {
-              split: () => {
-                if (data.assetId) setVocalSource(data.assetId);
-                else toast("音频尚未上传完成");
-              },
-            }
-          : undefined;
+      : data.kind === "video"
+        ? {
+            trim: startTrim,
+            "frame-first": () => void captureQuick(id, "first"),
+            "frame-last": () => void captureQuick(id, "last"),
+            "frame-custom": startFramePick,
+          }
+        : data.kind === "storyboard"
+          ? { "edit-storyboard": () => useStoryboardEditor.getState().open(id) }
+          : data.kind === "audio"
+            ? {
+                split: () => {
+                  if (data.assetId) setVocalSource(data.assetId);
+                  else toast("音频尚未上传完成");
+                },
+              }
+            : undefined;
 
-  const { src, text, label, fileName } = mediaData;
+  const { src, text, label, fileName } = data;
   const onTail: Partial<Record<ToolbarTail, () => void>> = {
     // 灯箱只认图片和视频；文本打开节点自己的编辑弹窗，音频的放大先当占位
     zoom:
-      previewNode && (imageTools || data.kind === "video")
+      previewNode && (data.kind === "image" || data.kind === "video")
         ? () => previewNode(id)
         : data.kind === "script"
           ? onOpenText
@@ -245,7 +220,7 @@ export function NodeOverlays({
   /** 选好文件夹后加入资产库；失败（请求层已弹提示）抛出，让选择器保持打开 */
   const confirmAddToLibrary = async (folderId: string | null, name?: string) => {
     if (!library) throw new Error("Canvas library is unavailable");
-    await library.add(id, mediaData, folderId, name);
+    await library.add(id, data, folderId, name);
     toast.success("已加入资产库");
   };
 
@@ -262,11 +237,11 @@ export function NodeOverlays({
   if (nodeDragging) return null;
 
   // 扩图模式：框 + 面板取代平时的功能区和生成面板
-  if (outpainting) return <OutpaintOverlay id={id} data={mediaData} />;
+  if (outpainting) return <OutpaintOverlay id={id} data={data} />;
 
   // 宫格切分、涂鸦模式：覆盖层取代平时的功能区和生成面板
-  if (gridSplitting) return <GridSplitOverlay id={id} data={mediaData} />;
-  if (doodling) return <DoodleOverlay id={id} data={mediaData} />;
+  if (gridSplitting) return <GridSplitOverlay id={id} data={data} />;
+  if (doodling) return <DoodleOverlay id={id} data={data} />;
 
   // 修剪模式：修剪面板取代平时的功能区和生成面板
   if (trimming) return <TrimOverlay id={id} data={data} />;
@@ -297,20 +272,7 @@ export function NodeOverlays({
               onTail={onTail}
               libraryDisabledReason={library?.disabledReason}
               onGridPick={startGridSplit}
-              leading={
-                toolbarExtra?.({ id, data }) ??
-                (hasEpisodeUsage && data.character ? (
-                  <CharacterEpisodeUsage id={id} character={data.character} />
-                ) : null)
-              }
-              extra={
-                imageTools || importedRelations ? (
-                  <>
-                    {imageTools && <NodeFilingButton file={activeSelectionMedia(data)} />}
-                    {importedRelations && <ImportedRelationDetails relations={importedRelations} />}
-                  </>
-                ) : undefined
-              }
+              extra={toolbarExtra?.({ id, data })}
             />
           </motion.div>
         </NodeToolbar>

@@ -1,12 +1,3 @@
-import type { TopBar as TopBarType } from "@/pages/marketing/detail/top-bar";
-import type { AssetList as AssetListType } from "@/pages/marketing/detail/asset-list";
-import type {
-  ReverseInspector as ReverseInspectorType,
-  ScriptInspector as ScriptInspectorType,
-} from "@/pages/marketing/detail/inspector";
-import type { Stage as StageType } from "@/pages/marketing/detail/stage";
-import type { useMarketingStore as useMarketingStoreType } from "@/store/marketing";
-import type { useWorkbenchStore as useWorkbenchStoreType } from "@/store/marketing-workbench";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { MemoryRouter } from "react-router";
 
@@ -21,13 +12,13 @@ import { project, round, script, step } from "./fixtures";
  */
 
 let env: DomEnv;
-let TopBar: typeof TopBarType;
-let AssetList: typeof AssetListType;
-let ReverseInspector: typeof ReverseInspectorType;
-let ScriptInspector: typeof ScriptInspectorType;
-let Stage: typeof StageType;
-let useMarketingStore: typeof useMarketingStoreType;
-let useWorkbenchStore: typeof useWorkbenchStoreType;
+let TopBar: typeof import("@/pages/marketing/detail/top-bar").TopBar;
+let AssetList: typeof import("@/pages/marketing/detail/asset-list").AssetList;
+let ReverseInspector: typeof import("@/pages/marketing/detail/inspector").ReverseInspector;
+let ScriptInspector: typeof import("@/pages/marketing/detail/inspector").ScriptInspector;
+let Stage: typeof import("@/pages/marketing/detail/stage").Stage;
+let useMarketingStore: typeof import("@/store/marketing").useMarketingStore;
+let useWorkbenchStore: typeof import("@/store/marketing-workbench").useWorkbenchStore;
 
 beforeAll(async () => {
   env = await installDom();

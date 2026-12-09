@@ -1,4 +1,3 @@
-import { startEffectRequest } from "@/utils/requests/start-effect-request";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { listChannelOptions, listPluginOptions } from "@/api/admin/ai";
@@ -64,10 +63,8 @@ export function useAdminCatalog(enabled: boolean): AdminCatalog {
 
   useEffect(() => {
     if (!enabled) return;
-    return startEffectRequest(() => {
-      void reloadPlugins();
-      void reloadChannels();
-    });
+    void reloadPlugins();
+    void reloadChannels();
   }, [enabled, reloadChannels, reloadPlugins]);
 
   return {

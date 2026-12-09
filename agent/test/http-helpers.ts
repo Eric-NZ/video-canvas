@@ -3,21 +3,15 @@ import { AgentApiService } from "../src/api/service.ts";
 import { codec, TOKEN, withEngine, type Env } from "./engine-helpers.ts";
 import type { FakeGoOptions } from "./fake-go.ts";
 
-export interface HttpEnvelope<Data = unknown> {
-  code: number;
-  msg: string;
-  data: Data;
-}
-
 export interface Http {
   url: string;
   /** 带服务令牌和用户的请求；headers 里可覆盖 */
-  call<Data = unknown>(
+  call(
     method: string,
     path: string,
     body?: unknown,
     headers?: Record<string, string | undefined>,
-  ): Promise<{ status: number; body: HttpEnvelope<Data> }>;
+  ): Promise<{ status: number; body: any }>;
 }
 
 export async function withHttp(
@@ -37,12 +31,7 @@ export async function withHttp(
       });
       const app = createApiApp({ service, codec, serviceToken: TOKEN, log: () => {}, ...apiOver });
       const url = await app.listen({ port: 0, host: "127.0.0.1" });
-      const call: Http["call"] = async <Data>(
-        method: string,
-        path: string,
-        body?: unknown,
-        headers: Record<string, string | undefined> = {},
-      ) => {
+      const call: Http["call"] = async (method, path, body, headers = {}) => {
         const h: Record<string, string> = {
           "x-agent-service-token": TOKEN,
           "x-agent-user": "1",
@@ -57,7 +46,7 @@ export async function withHttp(
           body:
             body === undefined ? undefined : typeof body === "string" ? body : JSON.stringify(body),
         });
-        return { status: res.status, body: (await res.json()) as HttpEnvelope<Data> };
+        return { status: res.status, body: await res.json().catch(() => null) };
       };
       try {
         await fn({ url, call }, e);

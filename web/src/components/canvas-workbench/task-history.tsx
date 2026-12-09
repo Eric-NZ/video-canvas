@@ -173,26 +173,18 @@ export function CanvasTaskHistory({
   onOpenChange: (open: boolean) => void;
   adapter: CanvasTasksAdapter;
 }) {
-  const [retryAdapter, setRetryAdapter] = useState<{ adapter: CanvasTasksAdapter }>();
-  const [previous, setPrevious] = useState({ adapter, open, retryAdapter });
   const [result, setResult] = useState<{
     adapter: CanvasTasksAdapter;
     status: "loading" | "ready" | "failed";
     rows: CanvasTaskRow[];
   }>();
-  if (
-    adapter !== previous.adapter ||
-    open !== previous.open ||
-    retryAdapter !== previous.retryAdapter
-  ) {
-    setPrevious({ adapter, open, retryAdapter });
-    if (open) setResult(undefined);
-  }
+  const [retryAdapter, setRetryAdapter] = useState<{ adapter: CanvasTasksAdapter }>();
 
   useEffect(() => {
     if (!open) return;
     const controller = new AbortController();
     let receivedUpdate = false;
+    setResult({ adapter, status: "loading", rows: [] });
     const load = async () => {
       try {
         if (retryAdapter?.adapter === adapter) await adapter.refresh(controller.signal);

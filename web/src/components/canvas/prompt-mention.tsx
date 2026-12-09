@@ -741,7 +741,6 @@ export function PromptEditor({
   );
 
   const editor = useEditor({
-    immediatelyRender: false,
     extensions,
     content: initialContent,
     editable: !disabled,

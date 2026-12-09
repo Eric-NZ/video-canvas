@@ -309,15 +309,8 @@ export function VideoPlayer({
   const lastSignal = useRef(playSignal);
   useEffect(() => {
     if (playSignal === lastSignal.current) return;
-    if (phase !== "idle") {
-      lastSignal.current = playSignal;
-      return;
-    }
-    const frame = requestAnimationFrame(() => {
-      lastSignal.current = playSignal;
-      start();
-    });
-    return () => cancelAnimationFrame(frame);
+    lastSignal.current = playSignal;
+    if (phase === "idle") start();
   }, [playSignal, phase, start]);
 
   const loading = phase === "loading";

@@ -24,23 +24,7 @@ export class ValidationError extends Error {}
 
 const runes = (s: string) => Array.from(s).length;
 
-type FieldValue<Spec extends FieldSpec> = {
-  string: string;
-  int: Spec extends { nullable: true } ? number | null : number;
-  bool: boolean;
-  strings: string[];
-  items: Record<string, unknown>[];
-  any: unknown;
-}[Spec["kind"]];
-
-type ValidatedBody<Spec extends FieldSpec> = {
-  [Field in Spec as Field["key"]]: FieldValue<Field>;
-};
-
-export function validateBody<const Spec extends FieldSpec>(
-  body: unknown,
-  specs: readonly Spec[],
-): ValidatedBody<Spec> {
+export function validateBody(body: unknown, specs: readonly FieldSpec[]): Record<string, any> {
   if (typeof body !== "object" || body === null || Array.isArray(body))
     throw new ValidationError("请求参数格式错误");
   const obj = body as Record<string, unknown>;
@@ -61,17 +45,17 @@ export function validateBody<const Spec extends FieldSpec>(
     if (bad) throw new ValidationError(`${s.key} 类型错误`);
   }
   const errors: string[] = [];
-  const out: Record<string, unknown> = {};
+  const out: Record<string, any> = {};
   check(obj, specs, errors, out);
   if (errors.length) throw new ValidationError(errors.join("；"));
-  return out as ValidatedBody<Spec>;
+  return out;
 }
 
 function check(
   obj: Record<string, unknown>,
   specs: readonly FieldSpec[],
   errors: string[],
-  out: Record<string, unknown>,
+  out: Record<string, any>,
 ): void {
   for (const s of specs) {
     const v = obj[s.key];
@@ -121,7 +105,7 @@ function check(
         const arr = missing ? [] : (v as Record<string, unknown>[]);
         if (s.max !== undefined && arr.length > s.max) errors.push(`${s.label}最多包含${s.max}项`);
         out[s.key] = arr.map((x) => {
-          const item: Record<string, unknown> = {};
+          const item: Record<string, any> = {};
           check(x, s.item ?? [], errors, item);
           return item;
         });

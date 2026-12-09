@@ -145,7 +145,7 @@ function SourceView({
   const shown = lines.slice(0, limit);
   const box = useRef<HTMLOListElement>(null);
   useEffect(() => {
-    if (highlightLine === null || highlightLine === undefined) return;
+    if (highlightLine == null) return;
     box.current?.querySelector("[data-highlight]")?.scrollIntoView({ block: "center" });
   }, [highlightLine, flashKey]);
   return (
@@ -237,7 +237,7 @@ export function FilePreview({
   const [failedPath, setFailedPath] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
   const isMarkdown = !!file && /\.md$/i.test(file.path);
-  const [mode, setMode] = useState<"render" | "source">(highlight ? "source" : "render");
+  const [mode, setMode] = useState<"render" | "source">("render");
 
   const path = file?.path ?? null;
   const readable = !!file && file.text;
@@ -261,11 +261,9 @@ export function FilePreview({
     };
   }, [path, readable, readFile, attempt]);
 
-  const [previousHighlight, setPreviousHighlight] = useState(highlight);
-  if (highlight !== previousHighlight) {
-    setPreviousHighlight(highlight);
+  useEffect(() => {
     if (highlight) setMode("source");
-  }
+  }, [highlight]);
 
   if (!file) {
     return (

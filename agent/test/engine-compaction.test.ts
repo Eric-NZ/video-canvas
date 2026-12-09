@@ -53,7 +53,7 @@ test("历史超过触发线：用画布专用的提示词写摘要，请求走�
         run.id,
         "摘要请求带运行上下文，Go 才能计费和检查额度",
       );
-      const msgs = sr.body.messages;
+      const msgs = sr.body.messages as Array<{ role: string; content: any }>;
       assert.match(text(msgs[0]), /上下文摘要助手/, "系统提示词是画布专用的摘要提示词");
       assert.match(
         text(msgs.at(-1)),

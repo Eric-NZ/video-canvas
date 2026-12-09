@@ -1,4 +1,3 @@
-import { startEffectRequest } from "@/utils/requests/start-effect-request";
 import { useCallback, useEffect, useState } from "react";
 
 import { listStorages, listStoragePresets } from "@/api/admin/storage";
@@ -27,7 +26,7 @@ export function useStorages() {
     }
   }, [aliveRef]);
   useEffect(() => {
-    return startEffectRequest(loadPresets);
+    void loadPresets();
   }, [loadPresets]);
 
   return { ...list, presets, defaultStorage: list.result?.default ?? null };

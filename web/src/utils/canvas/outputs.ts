@@ -6,15 +6,7 @@ export const MAX_NODE_OUTPUTS = 50;
 /** 计算主结果所需的素材字段，渲染节点和持久化节点共用。 */
 type OutputData = Pick<
   CanvasNodeData,
-  | "outputs"
-  | "importedOutputs"
-  | "outputSelection"
-  | "activeOutputId"
-  | "src"
-  | "assetId"
-  | "mediaType"
-  | "taskId"
-  | "model"
+  "outputs" | "activeOutputId" | "src" | "assetId" | "mediaType" | "taskId" | "model"
 >;
 
 /**
@@ -22,13 +14,7 @@ type OutputData = Pick<
  * 本地还没传完的 blob、没有 assetId 的素材不算。
  */
 export function readOutputs(data: OutputData): NodeOutput[] {
-  const generated = readGeneratedOutputs(data);
-  return data.importedOutputs?.length ? [...data.importedOutputs, ...generated] : generated;
-}
-
-export function readGeneratedOutputs(data: OutputData): NodeOutput[] {
   if (data.outputs?.length) return data.outputs;
-  if (data.importedOutputs?.length) return [];
   if (!data.src || !data.assetId || data.src.startsWith("blob:")) return [];
   return [
     {
@@ -47,18 +33,14 @@ export function readGeneratedOutputs(data: OutputData): NodeOutput[] {
 export function appendOutput(
   data: CanvasNodeData,
   output: NodeOutput,
-): Pick<
-  CanvasNodeData,
-  "outputs" | "activeOutputId" | "src" | "mediaType" | "assetId" | "outputSelection"
-> {
-  const current = readGeneratedOutputs(data);
-  const outputs = readOutputs(data).some((item) => item.id === output.id)
+): Pick<CanvasNodeData, "outputs" | "activeOutputId" | "src" | "mediaType" | "assetId"> {
+  const current = readOutputs(data);
+  const outputs = current.some((item) => item.id === output.id)
     ? current
     : [...current, output].slice(-MAX_NODE_OUTPUTS);
   return {
     outputs,
     activeOutputId: output.id,
-    outputSelection: undefined,
     src: output.src,
     mediaType: output.mediaType,
     assetId: output.assetId,
@@ -75,31 +57,22 @@ export function appendOutputs(
   data: CanvasNodeData,
   list: NodeOutput[],
   { activeIsFirst }: { activeIsFirst: boolean },
-): Partial<
-  Pick<
-    CanvasNodeData,
-    "outputs" | "activeOutputId" | "src" | "mediaType" | "assetId" | "outputSelection"
-  >
-> {
-  const current = readGeneratedOutputs(data);
+): Partial<Pick<CanvasNodeData, "outputs" | "activeOutputId" | "src" | "mediaType" | "assetId">> {
+  const current = readOutputs(data);
   const before = activeOutputIdOf(data);
-  const known = new Set(readOutputs(data).map((item) => item.id));
+  const known = new Set(current.map((item) => item.id));
   const added = list.filter(
     (item, index) =>
       !known.has(item.id) && list.findIndex((other) => other.id === item.id) === index,
   );
   const outputs = [...current, ...added].slice(-MAX_NODE_OUTPUTS);
   const target = activeIsFirst ? list[0]?.id : before;
-  const active =
-    data.importedOutputs?.find((item) => item.id === target) ??
-    outputs.find((item) => item.id === target) ??
-    (!activeIsFirst && data.outputSelection === "none" ? undefined : outputs.at(-1));
-  if (!active) return { outputs, outputSelection: data.outputSelection };
+  const active = outputs.find((item) => item.id === target) ?? outputs.at(-1);
+  if (!active) return { outputs };
   if (!activeIsFirst && active.id === before) return { outputs, activeOutputId: active.id };
   return {
     outputs,
     activeOutputId: active.id,
-    outputSelection: undefined,
     src: active.src,
     mediaType: active.mediaType,
     assetId: active.assetId,
@@ -115,17 +88,13 @@ export function isGenerating(data: Pick<CanvasNodeData, "status" | "pendingTaskI
 export function selectOutput(
   data: OutputData,
   outputId: string,
-): Pick<
-  CanvasNodeData,
-  "outputs" | "activeOutputId" | "src" | "mediaType" | "assetId" | "outputSelection"
-> | null {
+): Pick<CanvasNodeData, "outputs" | "activeOutputId" | "src" | "mediaType" | "assetId"> | null {
   const outputs = readOutputs(data);
   const output = outputs.find((item) => item.id === outputId);
   if (!output) return null;
   return {
-    outputs: readGeneratedOutputs(data),
+    outputs,
     activeOutputId: output.id,
-    outputSelection: undefined,
     src: output.src,
     mediaType: output.mediaType,
     assetId: output.assetId,
@@ -137,7 +106,6 @@ export function activeOutputIdOf(data: OutputData): string | undefined {
   const outputs = readOutputs(data);
   if (data.activeOutputId && outputs.some((item) => item.id === data.activeOutputId))
     return data.activeOutputId;
-  if (data.outputSelection === "none") return undefined;
   return outputs.at(-1)?.id;
 }
 

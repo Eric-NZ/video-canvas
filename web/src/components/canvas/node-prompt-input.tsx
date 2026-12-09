@@ -400,7 +400,7 @@ export function NodePromptInput({
       ? hint
       : `${hint} · ${creditsIsMax ? "最多冻结" : "本次消耗"} ${credits} 积分${creditsDetail ? `（${creditsDetail}）` : ""}${
           creditsIsMax ? "，完成后按实际用量结算" : ""
-        }${availableCredits === null || availableCredits === undefined ? "" : `，当前可用 ${availableCredits}`}`;
+        }${availableCredits == null ? "" : `，当前可用 ${availableCredits}`}`;
   const promptPlaceholder = promptDisabled && promptNote ? promptNote : placeholder;
   const length = promptTextLength(value);
   const nearLimit = length > PROMPT_MAX_LENGTH * PROMPT_WARN_RATIO;

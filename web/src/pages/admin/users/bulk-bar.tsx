@@ -1,5 +1,5 @@
 import { Ban, CircleCheck, Gift, Loader2 } from "lucide-react";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import type { UserListItem } from "@/api/admin/users/type.d";
 import { DataTableBulkActions } from "@/components/admin-ui/data-table-bulk-actions";
@@ -114,17 +114,16 @@ function BulkCreditDialog({
 }) {
   const [amount, setAmount] = useState("");
   const [note, setNote] = useState("");
-  const [wasOpen, setWasOpen] = useState(open);
-  if (open !== wasOpen) {
-    setWasOpen(open);
-    if (open) {
-      setAmount("");
-      setNote("");
-    }
-  }
   const amountRef = useRef<HTMLInputElement>(null);
   const noteRef = useRef<HTMLInputElement>(null);
   const busy = actions.busy === "bulk:credit";
+
+  /** 关闭后清空，下次打开是干净的 */
+  useEffect(() => {
+    if (!open) return;
+    setAmount("");
+    setNote("");
+  }, [open]);
 
   const plan = batchPlan(actor, users, "credit");
   const value = parseAmount(amount) ?? 0;

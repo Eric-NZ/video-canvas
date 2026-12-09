@@ -1,4 +1,3 @@
-import { startEffectRequest } from "@/utils/requests/start-effect-request";
 import { useCallback, useEffect, useState } from "react";
 import { CircleAlert, Loader2, Lock, Trash2 } from "lucide-react";
 import { Link } from "react-router";
@@ -99,7 +98,7 @@ function DeleteDialog({
   }, [aliveRef, target, objectKey]);
 
   useEffect(() => {
-    return startEffectRequest(runCheck);
+    void runCheck();
   }, [runCheck]);
 
   // 渠道和插件要输入名称确认；渠道用显示名，插件用 key（显示名可能重复）

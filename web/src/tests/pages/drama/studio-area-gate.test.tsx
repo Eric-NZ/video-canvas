@@ -1,4 +1,3 @@
-import type { DramaWorkspaceContext as DramaWorkspaceContextType } from "@/pages/drama/workspace/context";
 import { afterAll, beforeAll, describe, expect, mock, test } from "bun:test";
 
 import type { EpisodeSummary } from "@/api/drama/type";
@@ -23,7 +22,7 @@ mock.module("@/hooks/use-drama-video-model", () => ({
 
 let dom: DomEnv;
 let StudioArea: typeof StudioAreaType;
-let Context: typeof DramaWorkspaceContextType;
+let Context: typeof import("@/pages/drama/workspace/context").DramaWorkspaceContext;
 beforeAll(async () => {
   dom = await installDom();
   StudioArea = (await import("@/pages/drama/workspace/studio-area")).StudioArea;

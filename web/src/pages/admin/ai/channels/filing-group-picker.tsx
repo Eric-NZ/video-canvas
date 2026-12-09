@@ -1,5 +1,4 @@
 import { useLayoutEffect, useRef, useState } from "react";
-import { useStateForScope } from "@/hooks/use-state-for-scope";
 
 import { listChannelFilingGroups } from "@/api/admin/ai";
 import type {
@@ -42,20 +41,16 @@ export function FilingGroupPicker({
   onSelect: (id: string, group?: ChannelFilingGroup) => void;
 }) {
   const [groupType, setGroupType] = useState<ChannelFilingGroupType>("AIGC");
-  const { base_url, project_name, access_key, secret_key } = query;
-  const scope = [channelKey, base_url, project_name, access_key, secret_key, keyError, groupType];
-  const [page, setPage] = useStateForScope<ChannelFilingGroupListResult | undefined>(
-    scope,
-    undefined,
-  );
-  const [failure, setFailure] = useStateForScope<ChannelFilingDiagnostic | undefined>(
-    scope,
-    undefined,
-  );
-  const [loading, setLoading] = useStateForScope(scope, false);
+  const [page, setPage] = useState<ChannelFilingGroupListResult>();
+  const [failure, setFailure] = useState<ChannelFilingDiagnostic>();
+  const [loading, setLoading] = useState(false);
   const request = useRef(0);
+  const { base_url, project_name, access_key, secret_key } = query;
 
   useLayoutEffect(() => {
+    setPage(undefined);
+    setFailure(undefined);
+    setLoading(false);
     return () => {
       request.current += 1;
     };

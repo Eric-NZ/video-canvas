@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { SessionView } from "../src/api/views.ts";
 import { AgentApiService } from "../src/api/service.ts";
 import { AgentError } from "../src/engine/errors.ts";
 import { codec, withEngine, type Env } from "./engine-helpers.ts";
@@ -31,7 +30,7 @@ const MODELS = [
 test("后台会话从 HTTP 接收截图，历史有缩略图，模型请求包含图像", () =>
   withHttp({ turns: [{ text: "看到了" }], models: MODELS }, async (http, e) => {
     const headers = { "x-agent-role": "admin" };
-    const created = await http.call<SessionView>(
+    const created = await http.call(
       "POST",
       "/admin/sessions",
       {
@@ -108,7 +107,7 @@ test("发起运行带附件：先问 Go 校验素材，通过的附件写进消�
     const check = e.go.seen.find((s) => s.path.endsWith("/attachments/check"));
     assert.deepEqual(check?.body, { user_id: "1", asset_ids: ["11", "22"] });
     assert.deepEqual(
-      e.persisted("message.user")[0].attachments?.map((attachment) => attachment.asset_id),
+      e.persisted("message.user")[0].attachments.map((a: any) => a.asset_id),
       ["11", "22"],
     );
     assert.match(
@@ -162,7 +161,7 @@ test("文本文件附件不需要模型能看图：不能看图的模型照样�
       });
       assert.equal(run.status, "queued");
       await e.engine.idle();
-      assert.equal(e.persisted("message.user")[0].attachments?.[0]?.kind, "document");
+      assert.equal(e.persisted("message.user")[0].attachments[0].kind, "document");
       assert.match(JSON.stringify(e.go.modelRequests[0].body.messages), /第一场 雨夜/);
     },
   ));
@@ -280,7 +279,7 @@ test("插话带附件：同样校验，运行中才能插；不能看图的模�
         e
           .persisted("message.user")
           .find((p) => p.steer)
-          ?.attachments?.map((attachment) => attachment.asset_id),
+          ?.attachments?.map((a: any) => a.asset_id),
         ["44"],
       );
     },

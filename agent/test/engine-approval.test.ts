@@ -51,7 +51,7 @@ test("批准生成：解析 → 登记已花积分 → 执行 → 结果交给�
         [run.id, 20, 0],
         "解析时本轮预算和已花的积分",
       );
-      const [exec] = e.go.approvalExecutions();
+      const exec = e.go.seen.find((s) => s.path.endsWith("/approvals/execute"))!;
       assert.deepEqual(
         [exec.body.kind, exec.body.approval_id, exec.body.tool_call_id, exec.body.outcome.status],
         ["generate", approval.id, "call_g", "approved"],
@@ -136,7 +136,7 @@ test("Gemini 长签名审批：执行时 Go 收短 ID，续跑按原始 ID 找�
       assert.ok(approval.toolCallId.length > 128 && started.id.length <= 64);
       await e.engine.decide("1", approval.id, { decision: "approve" });
       await e.engine.idle();
-      const [exec] = e.go.approvalExecutions();
+      const exec = e.go.seen.find((s) => s.path.endsWith("/approvals/execute"))!;
       assert.equal(exec.body.tool_call_id, started.id);
       assert.equal(e.run(run.id).status, "succeeded");
       const second = JSON.stringify(e.go.modelRequests[1].body.messages);
@@ -218,7 +218,12 @@ test("部分批准：状态原样沿用平台解析出的 partially_approved", (
       await e.engine.idle();
       const a = e.store.getApproval("1", approval.id);
       assert.deepEqual([a.status, a.quoteCredits], ["executed", 3], "按批准的内容重新算出的积分");
-      assert.equal(e.go.approvalExecutions()[0].body.outcome.status, "partially_approved");
+      assert.equal(
+        JSON.parse(
+          JSON.stringify(e.go.seen.find((s) => s.path.endsWith("/execute"))!.body.outcome.status),
+        ),
+        "partially_approved",
+      );
       assert.equal(e.run(run.id).spentCredits, 3 + 2);
     },
   ));

@@ -83,7 +83,7 @@ func mediaDraftSource(tx *gorm.DB, project *model.CanvasProject, req model.Canva
 }
 
 func isCanvasDraftSourceKind(kind string) bool {
-	return kind == "image" || kind == "video" || kind == "audio" || kind == "character"
+	return kind == "image" || kind == "video" || kind == "audio"
 }
 
 func mediaDraftKey(db *gorm.DB, canvas, actor uint64, id string) *gorm.DB {

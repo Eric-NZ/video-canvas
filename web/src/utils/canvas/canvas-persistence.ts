@@ -126,11 +126,6 @@ export function serializeGraph(
             ? { error: rest.error }
             : {}),
         ...(rest.outputs?.length ? { outputs: rest.outputs } : {}),
-        ...(rest.importedOutputs?.length ? { importedOutputs: rest.importedOutputs } : {}),
-        ...(rest.outputSelection ? { outputSelection: rest.outputSelection } : {}),
-        ...(rest.importedRelations?.length ? { importedRelations: rest.importedRelations } : {}),
-        ...(rest.sourcePrompt ? { sourcePrompt: rest.sourcePrompt } : {}),
-        ...(rest.promptVariants ? { promptVariants: rest.promptVariants } : {}),
         ...(rest.activeOutputId !== undefined ? { activeOutputId: rest.activeOutputId } : {}),
         ...(rest.outpaintFrom !== undefined ? { outpaintFrom: rest.outpaintFrom } : {}),
         ...(rest.timeline !== undefined ? { timeline: rest.timeline } : {}),

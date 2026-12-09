@@ -16,7 +16,6 @@ import type { AgentModelDto } from "@/api/agent/type";
 import { useAdminConfigChanged } from "@/hooks/use-admin-config-changed";
 import { useAdminStore } from "@/store/admin";
 import { CHANNELS_PAGE, channelsPagePath } from "@/utils/admin/channel-route";
-import { startEffectRequest } from "@/utils/requests/start-effect-request";
 
 import {
   guideStep,
@@ -116,46 +115,55 @@ export function AdminOnboardingProvider({
   }, []);
 
   useEffect(() => {
-    const cancel = startEffectRequest(refreshModels);
+    refreshModels();
     return () => {
-      cancel();
       request.current += 1;
     };
   }, [refreshModels]);
   useEffect(() => {
-    if (assistantOpen) return startEffectRequest(refreshModels);
+    if (assistantOpen) refreshModels();
   }, [assistantOpen, refreshModels]);
   useAdminConfigChanged("model", refreshModels);
   useAdminConfigChanged("channel", refreshModels);
   useAdminConfigChanged("plugin", refreshModels);
 
-  if (
-    revealed &&
-    onOverview &&
-    !assistantOpen &&
-    availability === "empty" &&
-    progress === "unseen"
-  ) {
-    setProgress("started");
-    setActive(true);
-  }
-  if (assistantOpen && availability === "ready" && progress !== "completed") {
-    setProgress("completed");
-  }
-  const [previousPath, setPreviousPath] = useState(pathname);
-  if (previousPath !== pathname) {
-    setPreviousPath(pathname);
-    if (!onOverview && !onChannels) setActive(false);
-  }
-  if (assistantOpen && active) setActive(false);
+  const record = useCallback(
+    (next: Exclude<GuideProgress, "unseen">) => {
+      writeGuideProgress(userId, next);
+      setProgress(next);
+    },
+    [userId],
+  );
+
   useEffect(() => {
-    if (progress !== "unseen") writeGuideProgress(userId, progress);
-  }, [progress, userId]);
+    if (
+      !revealed ||
+      !onOverview ||
+      assistantOpen ||
+      availability !== "empty" ||
+      progress !== "unseen"
+    )
+      return;
+    record("started");
+    setActive(true);
+  }, [assistantOpen, availability, onOverview, progress, record, revealed]);
+
+  useEffect(() => {
+    if (assistantOpen && availability === "ready" && progress !== "completed") record("completed");
+  }, [assistantOpen, availability, progress, record]);
+
+  useEffect(() => {
+    if (assistantOpen) setActive(false);
+  }, [assistantOpen]);
+
+  useEffect(() => {
+    if (!onOverview && !onChannels) setActive(false);
+  }, [onChannels, onOverview, pathname]);
 
   const start = (origin: HTMLElement) => {
     originRef.current = origin;
     setAssistantOpen(false);
-    if (availability !== "ready" && progress !== "started") setProgress("started");
+    if (availability !== "ready" && progress !== "started") record("started");
     if (!onOverview && !onChannels) void navigate(OVERVIEW);
     refreshModels(true);
     setActive(true);

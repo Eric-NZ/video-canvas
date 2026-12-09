@@ -9,7 +9,7 @@
  */
 import { timingSafeEqual } from "node:crypto";
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from "fastify";
-import { normalizeEpoch, parseEpochJSON, type CollaborationEpoch } from "../collaboration-epoch.ts";
+import { normalizeEpoch, parseEpochJSON } from "../collaboration-epoch.ts";
 import { AgentError, Err } from "../engine/errors.ts";
 import type { IdCodec } from "../ids.ts";
 import { asLogger, installRequestLog } from "../log.ts";
@@ -23,15 +23,15 @@ const MODES = ["all", "script", "storyboard", "prompt", "drama", "admin"] as con
 const DEFAULT_OBSERVE_PAGE = 200;
 const BUDGET = { min: 0, max: 100000 };
 
-const CREATE_SESSION = [
+const CREATE_SESSION: FieldSpec[] = [
   { key: "title", label: "标题", kind: "string", max: 40 },
   { key: "mode", label: "任务模式", kind: "string", oneof: MODES },
   { key: "model_key", label: "模型", kind: "string", max: 128 },
-] as const satisfies readonly FieldSpec[];
-const RENAME = [
+];
+const RENAME: FieldSpec[] = [
   { key: "title", label: "标题", kind: "string", required: true, max: 40 },
-] as const satisfies readonly FieldSpec[];
-const START_RUN = [
+];
+const START_RUN: FieldSpec[] = [
   { key: "page_context", label: "页面上下文", kind: "any" },
   { key: "message", label: "消息", kind: "string", required: true, max: 20000 },
   { key: "mode", label: "任务模式", kind: "string", oneof: MODES },
@@ -41,15 +41,13 @@ const START_RUN = [
   { key: "collaboration_epoch", label: "协作代数", kind: "any" },
   { key: "agent_model_key", label: "Agent 模型", kind: "string", max: 128 },
   { key: "attachments", label: "附件", kind: "any" },
-] as const satisfies readonly FieldSpec[];
-const INTERJECT = [
+];
+const INTERJECT: FieldSpec[] = [
   { key: "message", label: "消息", kind: "string", required: true, max: 20000 },
   { key: "attachments", label: "附件", kind: "any" },
-] as const satisfies readonly FieldSpec[];
-const RESUME = [
-  { key: "add_budget", label: "追加预算", kind: "int", ...BUDGET },
-] as const satisfies readonly FieldSpec[];
-const DECIDE = [
+];
+const RESUME: FieldSpec[] = [{ key: "add_budget", label: "追加预算", kind: "int", ...BUDGET }];
+const DECIDE: FieldSpec[] = [
   { key: "decision", label: "决定", kind: "string", required: true, oneof: ["approve", "reject"] },
   {
     key: "items",
@@ -74,22 +72,22 @@ const DECIDE = [
     ],
   },
   { key: "add_budget", label: "追加预算", kind: "int", ...BUDGET },
-] as const satisfies readonly FieldSpec[];
+];
 
 /** 门铃的状态：生成任务的终态 */
 const SETTLED_STATUSES = ["succeeded", "failed", "expired", "canceled", "missing"] as const;
 const DECIMAL_ID = /^[1-9][0-9]{0,19}$/;
-const TASK_SETTLED = [
+const TASK_SETTLED: FieldSpec[] = [
   { key: "task_id", label: "task_id", kind: "string", required: true, max: 20 },
   { key: "run_id", label: "run_id", kind: "string", required: true, max: 20 },
   { key: "status", label: "status", kind: "string", required: true, oneof: SETTLED_STATUSES },
-] as const satisfies readonly FieldSpec[];
+];
 
-const FEEDBACK = [
+const FEEDBACK: FieldSpec[] = [
   { key: "rating", label: "评价", kind: "int", required: true, oneof: ["1", "-1"] },
   { key: "reasons", label: "原因", kind: "strings", max: 5, itemMax: 32 },
   { key: "comment", label: "说明", kind: "string", max: 2000 },
-] as const satisfies readonly FieldSpec[];
+];
 
 export interface ApiOptions {
   service: AgentApiService;
@@ -303,25 +301,18 @@ export function createApiApp(o: ApiOptions): FastifyInstance {
     });
     app.post("/agent/sessions/:sid/runs", async (req: Req, reply) => {
       const sid = id(req, "sid");
-      const input = service.isAdminSession(user(req), sid)
-        ? validateBody(
-            body(req),
-            START_RUN.filter((s) => s.key !== "selection" && s.key !== "viewport"),
-          )
-        : validateBody(body(req), START_RUN);
-      let epoch: CollaborationEpoch | undefined;
+      const specs = service.isAdminSession(user(req), sid)
+        ? START_RUN.filter((s) => s.key !== "selection" && s.key !== "viewport")
+        : START_RUN;
+      const input = validateBody(body(req), specs);
       if (input.collaboration_epoch !== undefined) {
         try {
-          epoch = normalizeEpoch(input.collaboration_epoch);
+          input.collaboration_epoch = normalizeEpoch(input.collaboration_epoch);
         } catch {
           throw new ValidationError("协作代数必须是有效的正整数");
         }
       }
-      return ok(
-        reply,
-        await service.startRun(user(req), sid, { ...input, collaboration_epoch: epoch }),
-        202,
-      );
+      return ok(reply, await service.startRun(user(req), sid, input as never), 202);
     });
     app.get("/agent/sessions/:sid/watches", async (req: Req, reply) =>
       ok(reply, await service.watches(user(req), id(req, "sid"))),
@@ -352,7 +343,7 @@ export function createApiApp(o: ApiOptions): FastifyInstance {
       const rid = id(req, "rid");
       return ok(
         reply,
-        await service.setFeedback(user(req), rid, validateBody(body(req), FEEDBACK)),
+        await service.setFeedback(user(req), rid, validateBody(body(req), FEEDBACK) as never),
       );
     });
     app.delete("/agent/runs/:rid/feedback", async (req: Req, reply) => {

@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { WatchBatchView } from "../src/engine/engine.ts";
 import { withEngine, type Env } from "./engine-helpers.ts";
 
 /**
@@ -63,17 +62,7 @@ async function wakeRunDone(e: Env, what: string) {
 }
 const watchesOf = (e: Env) => e.engine.watches("1", e.sessionId);
 const wakes = (e: Env) =>
-  e.store
-    .listEvents(e.sessionId, 0, 1000)
-    .filter((event) => event.type === "tasks.settled")
-    .map((event) => ({
-      ...event,
-      payload: event.payload as {
-        steer: boolean;
-        batch_ids: string[];
-        tasks: WatchBatchView["tasks"];
-      },
-    }));
+  e.store.listEvents(e.sessionId, 0, 1000).filter((x) => x.type === "tasks.settled");
 
 test("批准生成（wait=true）：本轮照常结束，监听登记在会话里，画布释放；前端收到 watch.updated", () =>
   withEngine(
@@ -165,9 +154,12 @@ test("门铃：一个个任务结束只记账，全部结束才唤醒；唤醒�
       const wake = wakes(e)[0];
       assert.notEqual(wake.runId, run.id);
       assert.equal(e.run(wake.runId).status, "succeeded");
-      assert.deepEqual([wake.payload.steer, wake.payload.batch_ids.length], [false, 1]);
       assert.deepEqual(
-        wake.payload.tasks.map((task) => [task.task_id, task.label, task.task_status]),
+        [(wake.payload as any).steer, (wake.payload as any).batch_ids.length],
+        [false, 1],
+      );
+      assert.deepEqual(
+        (wake.payload as any).tasks.map((t: any) => [t.task_id, t.label, t.task_status]),
         [
           ["101", "镜头 1", "succeeded"],
           ["102", "镜头 2", "succeeded"],
@@ -222,7 +214,7 @@ test("失败、超时也算结束：结果里写明状态，Agent 据此决定�
       assert.match(text, /失败/);
       assert.match(text, /触发内容安全风控/);
       assert.deepEqual(
-        wakes(e)[0].payload.tasks.map((task) => task.task_status),
+        (wakes(e)[0].payload as any).tasks.map((t: any) => t.task_status),
         ["succeeded", "failed"],
       );
     },
@@ -381,7 +373,7 @@ test("本会话正在回答时整批结束：结果插进当前这一轮，不�
       await e.engine.taskSettled(run.id, "102", "succeeded");
       await until(() => wakes(e).length === 1, "结果插进当前轮");
       assert.equal(wakes(e)[0].runId, chat.id, "属于正在进行的这一轮，没有新开运行");
-      assert.equal(wakes(e)[0].payload.steer, true);
+      assert.equal((wakes(e)[0].payload as any).steer, true);
       await e.engine.idle();
 
       assert.equal(e.run(chat.id).status, "succeeded");
