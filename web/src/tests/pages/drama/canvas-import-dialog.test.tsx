@@ -20,6 +20,66 @@ beforeAll(async () => {
 });
 afterAll(() => dom?.restore());
 
+test("底部操作区固定在弹窗底部，只有内容区滚动", async () => {
+  const history = spyOn(service, "get").mockResolvedValue([]);
+  const workspace = {
+    drama: { id: "drama-1", title: "试播短剧", episodes: [{ no: 1, title: "开场" }] },
+    save: "saved",
+  } as unknown as DramaWorkspace;
+  const mounted = await dom.mount(
+    <MemoryRouter>
+      <DramaWorkspaceContext.Provider value={workspace}>
+        <CanvasImportDialog />
+      </DramaWorkspaceContext.Provider>
+    </MemoryRouter>,
+  );
+  try {
+    await dom.click(mounted.container.querySelector('button[aria-label="转到画布"]'));
+    const content = dom.win.document.querySelector('[data-slot="dialog-content"]');
+    const footer = content?.querySelector('[data-slot="dialog-footer"]');
+    const scroller = content?.querySelector("#drama-import-title")?.closest(".overflow-y-auto");
+    expect(content?.className).toContain("overflow-hidden");
+    expect(content?.className).not.toContain("overflow-y-auto");
+    expect(scroller).not.toBeNull();
+    expect(scroller?.contains(footer ?? null)).toBe(false);
+    expect(footer?.parentElement).toBe(content ?? null);
+  } finally {
+    await mounted.unmount();
+    history.mockRestore();
+  }
+});
+
+test("弹窗里不放标题下的副标题和预览前的说明块", async () => {
+  const history = spyOn(service, "get").mockResolvedValue([]);
+  const workspace = {
+    drama: { id: "drama-1", title: "试播短剧", episodes: [{ no: 1, title: "开场" }] },
+    save: "saved",
+  } as unknown as DramaWorkspace;
+  const mounted = await dom.mount(
+    <MemoryRouter>
+      <DramaWorkspaceContext.Provider value={workspace}>
+        <CanvasImportDialog />
+      </DramaWorkspaceContext.Provider>
+    </MemoryRouter>,
+  );
+  try {
+    await dom.click(mounted.container.querySelector('button[aria-label="转到画布"]'));
+    const content = dom.win.document.querySelector('[data-slot="dialog-content"]');
+    expect(content?.textContent).toContain("从短剧创建独立画布");
+    expect(content?.textContent).not.toContain("默认承接全剧");
+    expect(content?.textContent).not.toContain("会复制节点与连线");
+    expect(content?.querySelector('[data-slot="dialog-description"]')).toBeNull();
+    const episode = Array.from(content?.querySelectorAll("button") ?? []).find(
+      (button) => button.textContent?.trim() === "第 1 集",
+    );
+    await dom.click(episode);
+    expect(content?.textContent).not.toContain("选择剧集；再次取消全部选择");
+  } finally {
+    await mounted.unmount();
+    history.mockRestore();
+  }
+});
+
 test("从纯图标入口打开转换弹窗，默认名称随导入范围变化", async () => {
   const history = spyOn(service, "get").mockResolvedValue([]);
   const workspace = {

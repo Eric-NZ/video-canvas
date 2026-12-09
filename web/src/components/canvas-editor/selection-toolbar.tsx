@@ -9,16 +9,7 @@ import {
   type XYPosition,
 } from "@xyflow/react";
 import { motion } from "motion/react";
-import {
-  ChevronDown,
-  Columns3,
-  Copy,
-  FileDown,
-  Grid2x2,
-  LayoutGrid,
-  Rows3,
-  Trash2,
-} from "lucide-react";
+import { ChevronDown, Columns3, Copy, Grid2x2, LayoutGrid, Rows3, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 
 import {
@@ -44,7 +35,7 @@ import { selectionMediaManifest } from "@/utils/canvas/selection-media";
 import { animatePositions } from "./arrange-animation";
 import { MOD } from "./keys";
 import { SelectionFanHandle } from "./selection-fan-handle";
-import { SelectionDownloadButton, useSelectionDownload } from "./selection-download";
+import { SelectionDownloadMenu, useSelectionDownload } from "./selection-download";
 import { duplicateSelection } from "./use-canvas-shortcuts";
 
 /** 选框比节点外沿多出的留白（画布单位），要包住卡片上方的标题行 */
@@ -186,12 +177,9 @@ function CanvasSelectionToolbar({
     [getNodes, setNodes],
   );
 
-  const download = useCallback(() => {
-    const files = getNodes().flatMap((node) =>
-      node.selected && node.type === "canvas" && node.data.src && !node.data.src.startsWith("blob:")
-        ? [{ url: node.data.src, name: node.data.fileName ?? node.data.label }]
-        : [],
-    );
+  const eachFiles = eachFilesOf(selectedNodes as FlowNode[]);
+  const downloadEach = useCallback(() => {
+    const files = eachFilesOf(getNodes());
     if (files.length === 0) {
       toast.info("选中的节点里还没有可下载的素材");
       return;
@@ -271,14 +259,12 @@ function CanvasSelectionToolbar({
                 <Copy />
               </ChromeButton>
             </ChromeTooltip>
-            {canvasId && (
-              <SelectionDownloadButton count={manifest.files.length} onClick={zip.begin} />
-            )}
-            <ChromeTooltip label="逐个下载素材">
-              <ChromeButton size="lg" aria-label="逐个下载素材" onClick={download}>
-                <FileDown />
-              </ChromeButton>
-            </ChromeTooltip>
+            <SelectionDownloadMenu
+              zipCount={manifest.files.length}
+              eachCount={eachFiles.length}
+              onZip={canvasId ? () => void zip.begin() : undefined}
+              onEach={downloadEach}
+            />
             <ChromeTooltip label="删除" shortcut="⌫">
               <ChromeButton
                 size="lg"
@@ -293,6 +279,15 @@ function CanvasSelectionToolbar({
         </motion.div>
       </NodeToolbar>
     </>
+  );
+}
+
+/** 逐个下载要存的文件：选中的、有已保存地址的画布节点 */
+function eachFilesOf(nodes: FlowNode[]) {
+  return nodes.flatMap((node) =>
+    node.selected && node.type === "canvas" && node.data.src && !node.data.src.startsWith("blob:")
+      ? [{ url: node.data.src, name: node.data.fileName ?? node.data.label }]
+      : [],
   );
 }
 

@@ -1,10 +1,20 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { Panel } from "@xyflow/react";
-import { Archive, Download } from "lucide-react";
+import { ArrowDownToLine, Download, FileArchive, Files } from "lucide-react";
 import { toast } from "sonner";
 
-import { ChromeButton, ChromeTooltip } from "@/components/canvas/chrome/chrome";
+import { ChromeButton, ChromePill, ChromeTooltip } from "@/components/canvas/chrome/chrome";
+import { cn } from "@/lib/utils";
+import { useDownloadTaskTarget } from "@/components/canvas-workbench/download-task-slot";
 import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuShortcut,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import {
   Dialog,
   DialogContent,
@@ -30,14 +40,6 @@ type ArchiveStatus = {
 };
 type Submission = { request_key: string; items: ArchiveItem[] };
 
-const SKIP_LABELS = {
-  duplicate: "与选区内另一个节点使用同一文件",
-  unsupported: "批量 ZIP 只包含图片和视频",
-  unadopted: "未采用任何版本",
-  running: "生成中 · 无已采用文件",
-  missing: "没有已保存的文件",
-};
-
 function archiveItems(files: readonly SelectionMedia[]): ArchiveItem[] {
   return files.map(({ assetId, label }) => ({
     asset_id: assetId,
@@ -58,8 +60,7 @@ function isArchiveStatus(status: ArchiveStatus | null): status is ArchiveStatus 
 }
 
 export function useSelectionDownload(canvasId: string | undefined, readManifest: () => Manifest) {
-  const [view, setView] = useState<"manifest" | "job" | null>(null);
-  const [manifest, setManifest] = useState<Manifest | null>(null);
+  const [open, setOpen] = useState(false);
   const [job, setJob] = useState<ArchiveStatus | null>(null);
   const [previous, setPrevious] = useState<ArchiveStatus | null>(null);
   const [statusError, setStatusError] = useState(false);
@@ -68,6 +69,8 @@ export function useSelectionDownload(canvasId: string | undefined, readManifest:
   const submission = useRef<Submission | null>(null);
   const [acceptedItems, setAcceptedItems] = useState<ArchiveItem[]>([]);
   const submitting = useRef(false);
+  /** 刚提交、打好后要自动保存的任务；页面重载后恢复出来的旧任务不在此列 */
+  const autoSave = useRef<string | null>(null);
   const endpoint = canvasId ? `/canvas/${encodeURIComponent(canvasId)}/media-archives` : null;
   const jobEndpoint = endpoint && job ? `${endpoint}/${job.request_key}` : null;
 
@@ -119,13 +122,8 @@ export function useSelectionDownload(canvasId: string | undefined, readManifest:
     };
   }, [jobEndpoint, job?.state]);
 
-  const begin = () => {
-    setManifest(readManifest());
-    setView("manifest");
-  };
-
   const submit = async (items: ArchiveItem[], isRetry = false) => {
-    if (!endpoint || submitting.current || items.length === 0 || items.length > 100) return;
+    if (!endpoint || submitting.current || items.length === 0 || items.length > 100) return null;
     const last = submission.current;
     const req =
       last && JSON.stringify(last.items) === JSON.stringify(items)
@@ -142,167 +140,147 @@ export function useSelectionDownload(canvasId: string | undefined, readManifest:
       setJob(accepted);
       submission.current = null;
       setStatusError(false);
-      setView("job");
+      autoSave.current = accepted.request_key;
+      return accepted;
     } catch {
-      return;
+      return null;
     } finally {
       submitting.current = false;
       setBusy(false);
     }
   };
 
-  const confirm = () => {
-    if (!manifest) return;
-    const current = readManifest();
-    const items = archiveItems(manifest.files);
-    if (JSON.stringify(items) !== JSON.stringify(archiveItems(current.files))) {
-      setManifest(current);
-      toast.info("选区素材已更新，请确认新清单");
+  /** 一步下载：点一下就提交打包，打好后自动保存；没有可打包的内容或已有任务在跑时只给提示 */
+  const begin = async () => {
+    const { files, skipped } = readManifest();
+    if (files.length === 0) {
+      toast.info("选区没有可打包的图片或视频");
       return;
     }
-    void submit(items);
-  };
-
-  const saveFile = async (key: string) => {
-    if (!endpoint || saving) return;
-    setSaving(true);
-    try {
-      const data = await service.get<Blob>(`${endpoint}/${key}/file`, undefined, {
-        responseType: "blob",
-        timeout: 600000,
-        silent: true,
-      });
-      if (data.type !== "application/zip") throw new Error("zip response required");
-      const href = URL.createObjectURL(data);
-      Object.assign(document.createElement("a"), { href, download: "画布素材.zip" }).click();
-      window.setTimeout(() => URL.revokeObjectURL(href), 1000);
-    } catch (error) {
-      if (error instanceof ApiError && [401, 403, 404].includes(error.status)) {
-        if (key === job?.request_key) setJob({ ...job, state: "expired" });
-        if (key === previous?.request_key) setPrevious(null);
-      }
-      toast.error("下载包不可用，请检查任务状态后重试");
-    } finally {
-      setSaving(false);
+    if (files.length > 100) {
+      toast.error("单包最多 100 个文件，请缩小选区");
+      return;
     }
+    if (archivePending(job?.state)) {
+      toast.info("已有打包任务进行中，完成后会自动下载");
+      return;
+    }
+    const accepted = await submit(archiveItems(files));
+    if (!accepted) return;
+    toast.loading(`正在打包 ${files.length} 个文件，完成后自动下载`, {
+      id: archiveToastId(accepted.request_key),
+      description: skipped.length
+        ? `另有 ${skipped.length} 个节点没有可下载的文件，已跳过`
+        : undefined,
+    });
   };
 
-  const openJob = () => setView("job");
-  const files = manifest?.files ?? [];
-  const images = files.filter(({ kind }) => kind === "image").length;
+  const saveFile = useCallback(
+    async (key: string) => {
+      if (!endpoint || saving) return;
+      setSaving(true);
+      try {
+        const data = await service.get<Blob>(`${endpoint}/${key}/file`, undefined, {
+          responseType: "blob",
+          timeout: 600000,
+          silent: true,
+        });
+        if (data.type !== "application/zip") throw new Error("zip response required");
+        const href = URL.createObjectURL(data);
+        Object.assign(document.createElement("a"), { href, download: "画布素材.zip" }).click();
+        window.setTimeout(() => URL.revokeObjectURL(href), 1000);
+      } catch (error) {
+        if (error instanceof ApiError && [401, 403, 404].includes(error.status)) {
+          if (key === job?.request_key) setJob({ ...job, state: "expired" });
+          if (key === previous?.request_key) setPrevious(null);
+        }
+        toast.error("下载包不可用，请检查任务状态后重试");
+      } finally {
+        setSaving(false);
+      }
+    },
+    [endpoint, job, previous, saving],
+  );
+
+  const openJob = () => setOpen(true);
+
+  useEffect(() => {
+    const key = autoSave.current;
+    if (!key || job?.request_key !== key || archivePending(job.state)) return;
+    autoSave.current = null;
+    const id = archiveToastId(key);
+    if (job.state === "ready") {
+      toast.success(`已开始下载 ${job.included.length} 个文件`, {
+        id,
+        description: job.failed.length
+          ? `${job.failed.length} 个文件打包失败，可在右上角的下载任务里重试`
+          : undefined,
+      });
+      void saveFile(key);
+    } else {
+      toast.error(job.message ?? "打包失败", {
+        id,
+        action: { label: "查看", onClick: () => setOpen(true) },
+      });
+    }
+  }, [job, saveFile]);
+
   const retryItems =
     job?.state === "expired" || (job?.state === "failed" && !job.failed.length)
       ? acceptedItems
       : job?.failed.map(({ asset_id, label }) => ({ asset_id, label }));
+  const canRetry =
+    (job?.state === "ready" || job?.state === "failed" || job?.state === "expired") &&
+    !!retryItems?.length;
 
   return {
     begin,
-    entry: endpoint && job && (
-      <Panel position="top-center" className="nodrag nopan" data-overview-control>
-        <Button size="sm" variant="outline" onClick={openJob}>
-          <Archive /> 下载任务{job.state === "queued" && " · 排队中"}
-          {job.state === "running" && ` · ${job.processed}/${job.total}`}
-        </Button>
-      </Panel>
-    ),
+    entry: endpoint && job && <DownloadTaskEntry job={job} onClick={openJob} />,
     dialog: (
-      <Dialog open={view !== null} onOpenChange={(open) => !open && setView(null)}>
-        <DialogContent className="flex max-h-[85dvh] flex-col sm:max-w-lg">
-          {view === "manifest" ? (
+      <Dialog open={open} onOpenChange={setOpen}>
+        <DialogContent className="flex max-h-[85dvh] flex-col sm:max-w-md">
+          {job && (
             <>
               <DialogHeader>
-                <DialogTitle>批量下载</DialogTitle>
+                <DialogTitle>{archiveHeading(job.state)}</DialogTitle>
                 <DialogDescription>
-                  {files.length
-                    ? `${images} 张图片 · ${files.length - images} 段视频`
-                    : "选区没有可打包的图片或视频。"}
+                  {job.message ??
+                    (job.state === "ready"
+                      ? `${job.included.length} 个可下载 · ${job.failed.length} 个失败`
+                      : "关闭窗口不影响打包，完成后会自动下载。")}
                 </DialogDescription>
               </DialogHeader>
-              <div className="min-h-0 space-y-3 overflow-auto">
-                {files.length > 0 && (
-                  <ul className="divide-border divide-y rounded-md border">
-                    {files.map((file) => (
-                      <li key={file.assetId} className="px-3 py-2 break-words">
-                        {file.kind === "image" ? "图片" : "视频"}/{file.label}
-                      </li>
-                    ))}
-                  </ul>
-                )}
-                {!!manifest?.skipped.length && (
-                  <details>
-                    <summary className="cursor-pointer">
-                      未纳入 {manifest.skipped.length} 个节点
-                    </summary>
-                    <ul className="text-muted-foreground mt-2 space-y-1">
-                      {manifest.skipped.map((item, index) => (
-                        <li key={`${index}-${item.label}`} className="break-words">
-                          {item.label} · {SKIP_LABELS[item.reason]}
-                        </li>
-                      ))}
-                    </ul>
-                  </details>
-                )}
-                {files.length > 100 && (
-                  <p className="text-destructive">单包最多 100 个文件，请缩小选区。</p>
-                )}
-              </div>
-              <DialogFooter>
-                {archivePending(job?.state) ? (
-                  <Button onClick={openJob}>查看打包进度</Button>
-                ) : (
-                  <Button disabled={!files.length || files.length > 100 || busy} onClick={confirm}>
-                    打包 {files.length} 个文件
-                  </Button>
-                )}
-              </DialogFooter>
-            </>
-          ) : (
-            job && (
-              <>
-                <DialogHeader>
-                  <DialogTitle>{archiveHeading(job.state)}</DialogTitle>
-                  <DialogDescription>
-                    {job.message ??
-                      (job.state === "ready"
-                        ? `${job.included.length} 个可下载 · ${job.failed.length} 个失败`
-                        : "关闭对话框后可继续使用画布。")}
-                  </DialogDescription>
-                </DialogHeader>
-                {job.state === "running" && (
-                  <div role="status" className="space-y-2">
-                    <progress
-                      aria-label="打包进度"
-                      className="w-full"
-                      max={job.total}
-                      value={job.processed}
-                    />
-                    <p>
-                      {statusError
-                        ? "暂时无法刷新进度，正在重试。"
-                        : `已处理 ${job.processed} / ${job.total}`}
-                    </p>
-                  </div>
-                )}
-                {!!job.failed.length && (
-                  <ul className="text-muted-foreground min-h-0 space-y-1 overflow-auto">
-                    {job.failed.map((item) => (
-                      <li key={item.asset_id} className="break-words">
-                        {item.label} · {item.reason}
-                      </li>
-                    ))}
-                  </ul>
-                )}
+              {job.state === "running" && (
+                <div role="status" className="space-y-2">
+                  <ArchiveProgress processed={job.processed} total={job.total} />
+                  <p className="text-muted-foreground flex justify-between text-xs tabular-nums">
+                    <span>{statusError ? "暂时无法刷新进度，正在重试。" : "已处理"}</span>
+                    <span>
+                      {job.processed} / {job.total}
+                    </span>
+                  </p>
+                </div>
+              )}
+              {!!job.failed.length && (
+                <ul className="text-muted-foreground min-h-0 space-y-1 overflow-auto">
+                  {job.failed.map((item) => (
+                    <li key={item.asset_id} className="break-words">
+                      {item.label} · {item.reason}
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {(canRetry || previous || job.state === "ready") && (
                 <DialogFooter>
-                  {(job.state === "ready" || job.state === "failed" || job.state === "expired") &&
-                    !!retryItems?.length && (
-                      <Button
-                        variant="outline"
-                        disabled={busy}
-                        onClick={() => void submit(retryItems, true)}
-                      >
-                        {job.failed.length ? "重试失败项" : "重新打包"}
-                      </Button>
-                    )}
+                  {canRetry && (
+                    <Button
+                      variant="outline"
+                      disabled={busy}
+                      onClick={() => void submit(retryItems ?? [], true)}
+                    >
+                      {job.failed.length ? "重试失败项" : "重新打包"}
+                    </Button>
+                  )}
                   {previous && (
                     <Button
                       variant="outline"
@@ -318,13 +296,103 @@ export function useSelectionDownload(canvasId: string | undefined, readManifest:
                     </Button>
                   )}
                 </DialogFooter>
-              </>
-            )
+              )}
+            </>
           )}
         </DialogContent>
       </Dialog>
     ),
   };
+}
+
+/**
+ * 右上角的「下载任务」入口：只有图标；打包中图标外绕一圈主题色进度环，失败时右上角挂红点，
+ * 具体进度放在提示和无障碍名称里。
+ * 有工作台槽位就挂进右上角那一组；嵌入式画布没有槽位，回退到画布自己的右上角。
+ */
+function DownloadTaskEntry({ job, onClick }: { job: ArchiveStatus; onClick: () => void }) {
+  const target = useDownloadTaskTarget();
+  if (target === null) return null;
+  const label = `下载任务${job.state === "queued" ? " · 排队中" : ""}${
+    job.state === "running" ? ` · ${job.processed}/${job.total}` : ""
+  }`;
+  const pill = (
+    <ChromePill>
+      <ChromeTooltip label={label} side="bottom">
+        <ChromeButton
+          aria-label={label}
+          aria-haspopup="dialog"
+          data-state={job.state}
+          onClick={onClick}
+        >
+          <ArrowDownToLine />
+          {archivePending(job.state) && <DownloadRing job={job} />}
+          {job.state === "failed" && (
+            <span
+              aria-hidden
+              className="bg-destructive absolute top-1 right-1 size-2 rounded-full"
+            />
+          )}
+        </ChromeButton>
+      </ChromeTooltip>
+    </ChromePill>
+  );
+  if (target) return createPortal(pill, target);
+  return (
+    <Panel position="top-right" className="nodrag nopan" data-overview-control>
+      {pill}
+    </Panel>
+  );
+}
+
+/** 进度环：排队时是一段匀速转动的弧，运行中按已处理占比画满；只改 stroke 和旋转，不碰布局 */
+function DownloadRing({ job }: { job: ArchiveStatus }) {
+  const queued = job.state === "queued";
+  const ratio = queued ? 0.25 : Math.max(0.04, Math.min(1, job.processed / (job.total || 1)));
+  return (
+    <span
+      data-slot="download-ring"
+      aria-hidden
+      className={cn("pointer-events-none absolute inset-0", queued && "motion-safe:animate-spin")}
+    >
+      <svg viewBox="0 0 32 32" className="size-full! -rotate-90 fill-none" strokeWidth={2}>
+        <circle cx={16} cy={16} r={14.5} className="stroke-foreground/10" />
+        <circle
+          cx={16}
+          cy={16}
+          r={14.5}
+          pathLength={1}
+          strokeDasharray={`${ratio} 1`}
+          strokeLinecap="round"
+          className="stroke-primary transition-[stroke-dasharray] duration-200 ease-out motion-reduce:transition-none"
+        />
+      </svg>
+    </span>
+  );
+}
+
+/** 打包进度条：自绘，填充色用主题色；只对 transform 做过渡，不动布局属性 */
+function ArchiveProgress({ processed, total }: { processed: number; total: number }) {
+  const ratio = total > 0 ? Math.min(1, Math.max(0, processed / total)) : 0;
+  return (
+    <div
+      role="progressbar"
+      aria-label="打包进度"
+      aria-valuemin={0}
+      aria-valuemax={total}
+      aria-valuenow={processed}
+      className="bg-muted h-2 w-full overflow-hidden rounded-full"
+    >
+      <div
+        className="bg-primary h-full w-full origin-left transition-transform duration-200 ease-out motion-reduce:transition-none"
+        style={{ transform: `scaleX(${ratio})` }}
+      />
+    </div>
+  );
+}
+
+function archiveToastId(key: string) {
+  return `archive-${key}`;
 }
 
 function archiveHeading(state: ArchiveStatus["state"]) {
@@ -337,21 +405,42 @@ function archiveHeading(state: ArchiveStatus["state"]) {
   }[state];
 }
 
-export function SelectionDownloadButton({
-  count,
-  onClick,
+/**
+ * 选区工具条上唯一的下载入口：只放图标，点开后在「打包为 ZIP」和「逐个下载」里选一种，
+ * 每项右侧标出这种方式会下载几个文件。没有打包能力（拿不到画布 id）时不显示打包。
+ */
+export function SelectionDownloadMenu({
+  zipCount,
+  eachCount,
+  onZip,
+  onEach,
 }: {
-  count: number;
-  onClick: () => void;
+  zipCount: number;
+  eachCount: number;
+  onZip?: () => void;
+  onEach: () => void;
 }) {
-  const label = `批量下载 · ${count} 个文件`;
   return (
-    <ChromeTooltip label={label}>
-      <ChromeButton size="lg" aria-label={label} aria-haspopup="dialog" onClick={onClick}>
+    <DropdownMenu modal={false}>
+      <DropdownMenuTrigger
+        render={<ChromeButton size="lg" aria-label="下载" aria-haspopup="menu" />}
+      >
         <Download />
-        <span className="hidden sm:inline">批量下载</span>
-        <span>{count}</span>
-      </ChromeButton>
-    </ChromeTooltip>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent side="bottom" align="end" sideOffset={10} className="w-52">
+        {onZip && (
+          <DropdownMenuItem disabled={zipCount === 0} onClick={onZip}>
+            <FileArchive />
+            打包为 ZIP
+            <DropdownMenuShortcut className="tabular-nums">{zipCount} 个文件</DropdownMenuShortcut>
+          </DropdownMenuItem>
+        )}
+        <DropdownMenuItem disabled={eachCount === 0} onClick={onEach}>
+          <Files />
+          逐个下载
+          <DropdownMenuShortcut className="tabular-nums">{eachCount} 个文件</DropdownMenuShortcut>
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }
