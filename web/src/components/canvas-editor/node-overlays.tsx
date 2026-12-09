@@ -2,6 +2,8 @@ import { useCallback, useState, type ReactNode } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { NodeToolbar, Position, useStore } from "@xyflow/react";
 import { toast } from "sonner";
+import { ScanFace } from "lucide-react";
+import { ChromeButton, ChromeTooltip } from "@/components/canvas/chrome/chrome";
 
 import { FolderPickerDialog } from "@/components/assets/folder-picker-dialog";
 import { NodeActionBar } from "@/components/canvas/node-action-bar";
@@ -40,7 +42,9 @@ import { toolbarGate } from "@/utils/canvas/node-toolbar-state";
 import { outpaintModels } from "@/utils/canvas/outpaint-node";
 import { activeSelectionMedia } from "@/utils/canvas/selection-media";
 import { supportsTrim, UNSUPPORTED_TRIM_MESSAGE } from "@/utils/canvas/trim-engine";
+import { IMAGE_FILING_SUMMARY_LABELS } from "@/utils/virtual-human/canvas-filing";
 
+import { useCanvasFiling } from "./canvas-filing";
 import { resolveToolbar, useNodeExtensions } from "./extensions";
 import { useNodePreview } from "./preview-context";
 import { CharacterEpisodeUsage } from "./character-episode-usage";
@@ -119,6 +123,7 @@ export function NodeOverlays({
   /** 「加入资产库」的文件夹选择器是否打开 */
   const [pickingFolder, setPickingFolder] = useState(false);
   const [vocalSource, setVocalSource] = useState<string | null>(null);
+  const filing = useCanvasFiling();
   const imageTools = data.kind === "image" || data.kind === "character";
   const characterImage = data.kind === "character" ? activeSelectionMedia(data) : undefined;
   const mediaData = characterImage
@@ -130,6 +135,11 @@ export function NodeOverlays({
       }
     : data;
   const imageModels = useRemoteModels("image", imageTools);
+  const filingImage = data.kind === "image" && data.status !== "running" ? data.assetId : undefined;
+  const summaries = filing?.imageSummaries;
+  const summary =
+    filingImage && summaries !== "unavailable" ? summaries?.get(filingImage) : undefined;
+  const filingStatus = summary ? IMAGE_FILING_SUMMARY_LABELS[summary] : "";
 
   const config = NODE_TOOLBAR[data.kind];
   const gate = toolbarGate(
@@ -303,7 +313,33 @@ export function NodeOverlays({
                 ) : null)
               }
               extra={
-                importedRelations ? (
+                filing && filingImage ? (
+                  <>
+                    <ChromeTooltip label={filingStatus ? "查看人像备案" : "备案虚拟人像"}>
+                      <ChromeButton
+                        aria-label={filingStatus ? `查看人像备案，${filingStatus}` : "备案虚拟人像"}
+                        aria-haspopup="dialog"
+                        onClick={() =>
+                          filingStatus
+                            ? filing.show(filingImage)
+                            : filing.start({ ids: [filingImage] })
+                        }
+                      >
+                        <ScanFace />
+                        {filingStatus && (
+                          <span
+                            className={
+                              summary === "active" ? "text-status-success text-xs" : "text-xs"
+                            }
+                          >
+                            {filingStatus}
+                          </span>
+                        )}
+                      </ChromeButton>
+                    </ChromeTooltip>
+                    {importedRelations && <ImportedRelationDetails relations={importedRelations} />}
+                  </>
+                ) : importedRelations ? (
                   <ImportedRelationDetails relations={importedRelations} />
                 ) : undefined
               }

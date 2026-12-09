@@ -2,11 +2,24 @@ import { VIRTUAL_HUMAN_NAME_MAX } from "@/api/virtual-human";
 import type { AssetDto } from "@/api/asset/type";
 import type { AssetItem } from "@/utils/drama/assets";
 import type {
+  FilingChannelOption,
   FilingPhase,
   FilingStatus,
   VirtualHumanDto,
   VirtualHumanImageDto,
 } from "@/api/virtual-human/type";
+
+/**
+ * 真人库已经读到、但管理员没配好虚拟人像库（或没有可用的备案渠道）。
+ * 还没读到时返回 false：加载中不能当作未配置，否则入口会闪一下。读取失败时 humans 也是 null，入口照常给重试机会。
+ */
+export function filingUnconfigured(state: {
+  humans: VirtualHumanDto[] | null;
+  filingReady: boolean;
+  filingChannels: readonly FilingChannelOption[];
+}): boolean {
+  return state.humans !== null && (!state.filingReady || state.filingChannels.length === 0);
+}
 
 /** 名称校验结果：通过时带去掉首尾空白后的名称，不通过时带可直接展示的原因 */
 export type HumanNameResult = { ok: true; name: string } | { ok: false; message: string };
@@ -114,8 +127,14 @@ export function humanOfAsset(humans: VirtualHumanDto[]): Map<string, VirtualHuma
  * @param human 真人
  * @returns 可用且素材还在的图片
  */
-export function readyImages(human: VirtualHumanDto): VirtualHumanImageDto[] {
-  return human.images.filter((img) => img.status === "active" && img.asset !== null);
+export function readyImages(human: VirtualHumanDto, channel?: string): VirtualHumanImageDto[] {
+  return human.images.filter(
+    (img) =>
+      img.asset !== null &&
+      (channel
+        ? img.filings?.some((filing) => filing.channel === channel && filing.status === "active")
+        : img.status === "active"),
+  );
 }
 
 /** 资产库弹框「真人库」来源里的一张图 */
@@ -172,7 +191,7 @@ export function humanPickGroups(humans: VirtualHumanDto[], q: string): HumanPick
 export function enrollTarget(item: AssetItem): AssetDto | null {
   const { data } = item;
   if (item.type !== "character" || item.status !== "done") return null;
-  if (!data.assetId || !data.src || data.mediaType === "video") return null;
+  if (!data.assetId || !data.src || (data.mediaType && data.mediaType !== "image")) return null;
   return {
     id: data.assetId,
     url: data.src,

@@ -45,6 +45,8 @@ const (
 	CodePluginError = "plugin_error"
 	// CodeSSRFBlocked 表示请求被 SSRF 防护拒绝（域名不在白名单、内网地址、重定向过多）。
 	CodeSSRFBlocked = "ssrf_blocked"
+	// CodeFiledImageUnavailable 表示任务要求使用备案引用的参考图，在冻结的渠道上已无法使用：ClassTerminal。
+	CodeFiledImageUnavailable = "filed_image_unavailable"
 )
 
 // Error 是 Executor 返回的分类错误。Message 与 Cause 只用于日志和管理端，不直接给终端用户看；
@@ -427,6 +429,15 @@ const (
 	FilingAssetFailed     = "failed"     // 失败
 )
 
+// StrictFiledAsset 返回的、本地备案记录层面的状态（FilingAssetActive 之外）。
+const (
+	FilingAssetMissing       = "missing"        // 该渠道没有这张图的备案记录
+	FilingAssetUnavailable   = "unavailable"    // 素材不存在、不归当前用户或不是图片
+	FilingAssetTargetChanged = "target_changed" // 备案后渠道的备案目标变了，引用不再可信
+	FilingChannelUnsupported = "unsupported"    // 渠道不支持备案引用
+	FilingChannelSupported   = "supported"      // 仅 assetID 为 0 的渠道探测使用：渠道支持备案引用
+)
+
 // FilingAssetURIPrefix 是方舟素材引用的前缀：生成请求里写 asset://<素材 ID> 代替图片地址。
 const FilingAssetURIPrefix = "asset://"
 
@@ -434,4 +445,10 @@ const FilingAssetURIPrefix = "asset://"
 // 只有素材在真人库里备案可用、且备案渠道就是任务所走的渠道时才返回 ok=true；其余情况调用方照常用图片地址。
 type FiledAssetResolver interface {
 	FiledAssetURI(ctx context.Context, userID, assetID uint64, channelKey string) (uri string, ok bool)
+}
+
+// StrictFiledAssetResolver 核对冻结的渠道及当前备案目标，返回可用的素材引用或状态。
+// assetID 为 0 时只探测渠道本身：返回 FilingChannelSupported 或 FilingChannelUnsupported。
+type StrictFiledAssetResolver interface {
+	StrictFiledAsset(ctx context.Context, userID, assetID uint64, channel ChannelSnapshot) (uri, state string, err error)
 }
