@@ -1,0 +1,292 @@
+<!doctype html>
+<html lang="zh-CN" class="dark">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>画布 · 批量下载原型</title>
+  <style>
+    @font-face {
+      font-family: Geist;
+      src: url('../../../web/node_modules/@fontsource-variable/geist/files/geist-latin-wght-normal.woff2') format('woff2');
+      font-weight: 100 900;
+      font-display: swap;
+    }
+    :root {
+      color-scheme: light;
+      --background: oklch(1 0 0); --foreground: oklch(.145 0 0);
+      --card: oklch(1 0 0); --muted: oklch(.97 0 0); --quiet: oklch(.556 0 0);
+      --border: oklch(.922 0 0); --ring: oklch(.58 .15 250);
+      --primary: oklch(.205 0 0); --primary-foreground: oklch(.985 0 0);
+      --ease: cubic-bezier(.2, 0, 0, 1);
+    }
+    .dark {
+      color-scheme: dark;
+      --background: oklch(.145 0 0); --foreground: oklch(.985 0 0);
+      --card: oklch(.205 0 0); --muted: oklch(.269 0 0); --quiet: oklch(.708 0 0);
+      --border: oklch(1 0 0 / 10%); --ring: oklch(.75 .12 240);
+      --primary: oklch(.922 0 0); --primary-foreground: oklch(.205 0 0);
+    }
+    * { box-sizing: border-box; }
+    [hidden] { display: none !important; }
+    body { margin: 0; background: var(--background); color: var(--foreground); font: 14px/1.5 Geist, system-ui, sans-serif; }
+    h1, h2, p { margin: 0; }
+    h1 { font-size: 20px; letter-spacing: -.025em; }
+    h2 { font-size: 19px; }
+    small, .quiet { color: var(--quiet); }
+    button, select { font: inherit; color: inherit; background: var(--card); border: 1px solid var(--border); border-radius: 8px; min-height: 36px; padding: 0 12px; }
+    button { cursor: pointer; transition: background-color 120ms var(--ease); }
+    button:hover { background: var(--muted); }
+    button:disabled { cursor: default; opacity: .45; }
+    :is(button, select, summary):focus-visible { outline: 2px solid var(--ring); outline-offset: 3px; }
+    button.primary { background: var(--primary); color: var(--primary-foreground); font-weight: 600; }
+    .header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; border-bottom: 1px solid var(--border); gap: 12px; padding: 14px clamp(14px, 4vw, 44px); }
+    .header-actions, .demo, .toolbar, .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+    main { max-width: 900px; margin: auto; padding: clamp(12px, 3vw, 24px); }
+    .demo { margin-bottom: 14px; }
+    #board { position: relative; user-select: none; border-radius: 14px; border: 1px solid var(--border); background: radial-gradient(var(--border) 1px, transparent 1px) 0 0 / 16px 16px; padding: 16px; }
+    .tool-host { min-height: 55px; display: flex; align-items: start; justify-content: center; }
+    .toolbar { min-height: 44px; justify-content: center; padding: 4px 8px 4px 12px; border: 1px solid var(--border); border-radius: 12px; background: var(--card); }
+    .toolbar button { min-height: 32px; }
+    .nodes { padding: 18px 16px 24px; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; }
+    .node { display: grid; gap: 6px; min-width: 0; padding: 8px; text-align: left; background: var(--card); border-radius: 10px; }
+    .node[aria-pressed='true'] { outline: 2px solid var(--ring); outline-offset: 2px; }
+    .node strong { overflow-wrap: anywhere; font-size: 13px; }
+    .thumb { display: grid; place-items: center; aspect-ratio: 16 / 9; border-radius: 5px; background: var(--muted); color: var(--quiet); font-size: 23px; }
+    .thumb.image { background: linear-gradient(146deg, oklch(.36 .05 238), oklch(.47 .09 202)); color: white; }
+    .thumb.video { background: linear-gradient(146deg, oklch(.25 .065 271), oklch(.45 .09 275)); color: white; }
+    #marquee { position: absolute; z-index: 1; border: 1px solid var(--ring); background: color-mix(in oklch, var(--ring) 16%, transparent); pointer-events: none; }
+    #feedback { min-height: 22px; margin-top: 12px; }
+    dialog { width: min(520px, calc(100% - 24px)); max-height: calc(100dvh - 24px); padding: 20px; color: var(--foreground); background: var(--card); border: 1px solid var(--border); border-radius: 14px; box-shadow: 0 16px 60px #0005; }
+    dialog[open] { animation: rise 180ms var(--ease); }
+    dialog::backdrop { background: #0007; }
+    @keyframes rise { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: translateY(0); } }
+    .dialog-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
+    .list { list-style: none; padding: 0; border: 1px solid var(--border); border-radius: 8px; margin: 12px 0; }
+    .list li { display: flex; gap: 8px; justify-content: space-between; align-items: baseline; padding: 8px 10px; }
+    .list li + li { border-top: 1px solid var(--border); }
+    .list li span { min-width: 0; overflow-wrap: anywhere; }
+    .list small { flex: none; }
+    summary { cursor: pointer; }
+    progress { width: 100%; margin: 12px 0; accent-color: var(--ring); }
+    .actions { justify-content: end; margin-top: 16px; }
+    @media (max-width: 630px) {
+      .nodes { grid-template-columns: repeat(2, minmax(0, 1fr)); padding-inline: 6px; }
+      button, select, .toolbar button { min-height: 44px; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      dialog[open], button { animation: none; transition: none; }
+    }
+  </style>
+</head>
+<body>
+  <header class="header">
+    <div><h1>画布批量下载</h1><small>交互原型 · 使用模拟素材与打包任务</small></div>
+    <div class="header-actions"><button id="jobs" hidden>下载任务</button><button id="theme">切换明暗</button></div>
+  </header>
+  <main>
+    <div class="demo">
+      <button id="sample">选中示例节点</button>
+      <button id="clear">清空选区</button>
+      <label for="scenario">模拟结果</label>
+      <select id="scenario"><option value="success">全部成功</option><option value="partial">部分失败</option><option value="failed">全部失败</option></select>
+    </div>
+    <section id="board" aria-label="演示画布">
+      <div class="tool-host">
+        <div class="toolbar" id="toolbar" role="group" aria-label="选区工具栏" hidden>
+          <span id="selected-count" class="quiet"></span><button id="batch" aria-haspopup="dialog">批量下载</button><button id="individual" hidden>逐个下载</button>
+        </div>
+      </div>
+      <div class="nodes" id="nodes"></div>
+      <div id="marquee" hidden></div>
+    </section>
+    <p id="feedback" class="quiet" role="status">从画布空白处拖动框选，也可点选多个节点。</p>
+  </main>
+  <dialog id="panel" aria-labelledby="panel-title">
+    <div class="dialog-header"><h2 id="panel-title">批量下载</h2><button id="close" type="button">关闭</button></div>
+    <div id="panel-body"></div>
+    <div id="panel-actions" class="actions"></div>
+  </dialog>
+  <script>
+    const nodes = [
+      { id: 'rain', name: '雨夜街景', kind: 'image', type: '图片', assetId: 'street', ext: 'png', size: 2.4 },
+      { id: 'shot', name: '街景空镜', kind: 'video', type: '视频', assetId: 'street-shot', ext: 'mp4', size: 46.8 },
+      { id: 'character', name: '林霜 · 角色主图', kind: 'image', type: '图片', assetId: 'portrait', ext: 'jpg', size: 3.2 },
+      { id: 'portrait', name: '林霜定妆照', kind: 'image', type: '图片', assetId: 'portrait', ext: 'jpg', size: 3.2 },
+      { id: 'render', name: '天台追逐', kind: 'video', type: '视频', reason: '生成中 · 无已采用视频' },
+      { id: 'draft', name: '室内补镜', kind: 'video', type: '视频', reason: '未采用候选版本' },
+      { id: 'audio', name: '雨声氛围', type: '音频', individual: true, reason: '可逐个下载' },
+      { id: 'text', name: '镜头说明', type: '文本', reason: '无图片或视频文件' },
+    ];
+    const byId = (id) => document.getElementById(id);
+    const panel = byId('panel');
+    const board = byId('board');
+    const chosen = new Set();
+    let job;
+    let view;
+    let drag;
+
+    byId('nodes').innerHTML = nodes.map((node) => `
+      <button class="node" data-node="${node.id}" aria-pressed="false">
+        <span class="thumb ${node.assetId ? node.kind : ''}" aria-hidden="true">${node.assetId ? (node.kind === 'video' ? '▷' : '▧') : '·'}</span>
+        <strong>${node.name}</strong><small>${node.reason ?? `${node.type} · 已采用`}</small>
+      </button>`).join('');
+
+    function manifest() {
+      const files = new Map();
+      const skipped = [];
+      for (const node of nodes.filter(({ id }) => chosen.has(id))) {
+        const duplicate = files.get(node.assetId);
+        if (duplicate) skipped.push({ ...node, reason: `与「${duplicate.name}」使用同一文件` });
+        else if (node.assetId) files.set(node.assetId, node);
+        else skipped.push(node);
+      }
+      return { files: [...files.values()], skipped };
+    }
+
+    function highlightSelection() {
+      const buttons = byId('nodes').querySelectorAll('[data-node]');
+      buttons.forEach((button) => button.setAttribute('aria-pressed', String(chosen.has(button.dataset.node))));
+    }
+
+    function renderSelection() {
+      const { files } = manifest();
+      highlightSelection();
+      byId('toolbar').hidden = chosen.size < 2;
+      byId('selected-count').textContent = `已选 ${chosen.size} 个节点`;
+      byId('batch').textContent = `批量下载 · ${files.length} 个文件`;
+      byId('individual').hidden = !files.length && !nodes.some((node) => node.individual && chosen.has(node.id));
+    }
+
+    function button(label, action, { primary = false, disabled = false } = {}) {
+      const control = document.createElement('button');
+      control.textContent = label;
+      control.disabled = disabled;
+      if (primary) control.className = 'primary';
+      control.addEventListener('click', action);
+      byId('panel-actions').append(control);
+    }
+
+    function show(nextView, title, content) {
+      view = nextView;
+      byId('panel-title').textContent = title;
+      byId('panel-body').innerHTML = content;
+      byId('panel-actions').replaceChildren();
+      if (!panel.open) panel.showModal();
+    }
+
+    function openManifest() {
+      const { files, skipped } = manifest();
+      const images = files.filter(({ kind }) => kind === 'image').length;
+      const size = files.reduce((sum, file) => sum + file.size, 0).toFixed(1);
+      const fileList = files.length ? `<ul class="list">${files.map((file) =>
+        `<li><span>${file.type}/${file.name}.${file.ext}</span><small>${file.size} MB</small></li>`).join('')}</ul>` : '';
+      const skipList = skipped.length ? `<details><summary>未纳入 ${skipped.length} 个节点</summary><ul class="list">${skipped.map((node) =>
+        `<li><span>${node.name}</span><span class="quiet">${node.reason}</span></li>`).join('')}</ul></details>` : '';
+      const counts = files.length ? `${images} 张图片 · ${files.length - images} 段视频 · ${size} MB 原文件` : '选区中没有可打包的图片或视频。';
+      show('manifest', '批量下载', `<p>${counts}</p>${fileList}${skipList}`);
+      if (job?.running) button('查看正在打包的任务', openJob);
+      else button(`打包 ${files.length} 个文件`, () => startJob(files, byId('scenario').value), { primary: true, disabled: !files.length });
+    }
+
+    function startJob(files, outcome, previousSuccesses = []) {
+      job = { files, successes: [...previousSuccesses], failures: [], done: 0, running: true };
+      byId('jobs').hidden = false;
+      byId('jobs').textContent = '下载任务 · 打包中';
+      byId('feedback').textContent = '下载任务已创建。关闭弹窗后可继续操作画布。';
+      openJob();
+      const timer = window.setInterval(() => {
+        const file = job.files[job.done];
+        const fails = outcome === 'failed' || (outcome === 'partial' && job.done === job.files.length - 1);
+        (fails ? job.failures : job.successes).push(file);
+        job.done += 1;
+        if (job.done === job.files.length) {
+          window.clearInterval(timer);
+          job.running = false;
+          byId('jobs').textContent = '下载任务 · 查看结果';
+          byId('feedback').textContent = `打包结束。${job.successes.length} 个可下载，${job.failures.length} 个失败。`;
+        }
+        if (!panel.open || view !== 'job') return;
+        if (job.running) updateProgress();
+        else openJob();
+      }, 350);
+    }
+
+    function updateProgress() {
+      byId('job-progress').value = job.done;
+      byId('job-status').textContent = `已处理 ${job.done} / ${job.files.length}`;
+    }
+
+    function openJob() {
+      if (job.running) {
+        show('job', '正在打包', `<progress id="job-progress" aria-label="打包进度" max="${job.files.length}"></progress><p id="job-status" role="status"></p>`);
+        updateProgress();
+        button('返回画布', () => panel.close());
+        return;
+      }
+      const failures = job.failures.length ? `<ul class="list">${job.failures.map((file) =>
+        `<li><span>${file.name}.${file.ext}</span><small>读取原文件失败</small></li>`).join('')}</ul>` : '';
+      show('job', job.successes.length ? '打包完成' : '打包失败', `<p>${job.successes.length} 个可下载 · ${job.failures.length} 个失败</p>${failures}`);
+      if (job.failures.length) button('重试失败项', () => startJob(job.failures, 'success', job.successes));
+      if (job.successes.length) button('模拟下载 ZIP', () => {
+        byId('feedback').textContent = `已模拟下载包含 ${job.successes.length} 个原文件的 ZIP。`;
+        panel.close();
+      }, { primary: true });
+    }
+
+    byId('nodes').addEventListener('click', (event) => {
+      const target = event.target.closest('[data-node]');
+      if (!target) return;
+      if (chosen.has(target.dataset.node)) chosen.delete(target.dataset.node);
+      else chosen.add(target.dataset.node);
+      renderSelection();
+    });
+    board.addEventListener('pointerdown', (event) => {
+      if (event.pointerType === 'touch' || event.button !== 0 || event.target.closest('button, .toolbar')) return;
+      const bounds = board.getBoundingClientRect();
+      drag = { id: event.pointerId, x: event.clientX - bounds.left, y: event.clientY - bounds.top, bounds };
+      board.setPointerCapture(event.pointerId);
+    });
+    board.addEventListener('pointermove', (event) => {
+      if (drag?.id !== event.pointerId) return;
+      const currentX = event.clientX - drag.bounds.left;
+      const currentY = event.clientY - drag.bounds.top;
+      const left = Math.max(0, Math.min(drag.x, currentX));
+      const top = Math.max(0, Math.min(drag.y, currentY));
+      const right = Math.min(drag.bounds.width, Math.max(drag.x, currentX));
+      const bottom = Math.min(drag.bounds.height, Math.max(drag.y, currentY));
+      const rectangle = byId('marquee');
+      rectangle.hidden = false;
+      Object.assign(rectangle.style, { left: `${left}px`, top: `${top}px`, width: `${right - left}px`, height: `${bottom - top}px` });
+      chosen.clear();
+      for (const node of byId('nodes').children) {
+        const bounds = node.getBoundingClientRect();
+        if (bounds.left < right + drag.bounds.left && bounds.right > left + drag.bounds.left &&
+            bounds.top < bottom + drag.bounds.top && bounds.bottom > top + drag.bounds.top) chosen.add(node.dataset.node);
+      }
+      highlightSelection();
+    });
+    for (const event of ['pointerup', 'pointercancel', 'lostpointercapture']) {
+      board.addEventListener(event, () => {
+        if (!drag) return;
+        drag = undefined;
+        byId('marquee').hidden = true;
+        renderSelection();
+      });
+    }
+
+    byId('sample').addEventListener('click', () => {
+      nodes.forEach(({ id }) => chosen.add(id));
+      renderSelection();
+    });
+    byId('clear').addEventListener('click', () => { chosen.clear(); renderSelection(); });
+    byId('batch').addEventListener('click', openManifest);
+    byId('jobs').addEventListener('click', openJob);
+    byId('close').addEventListener('click', () => panel.close());
+    byId('individual').addEventListener('click', () => {
+      byId('feedback').textContent = '已模拟逐个下载选区内可读的媒体。';
+    });
+    byId('theme').addEventListener('click', () => document.documentElement.classList.toggle('dark'));
+    renderSelection();
+  </script>
+</body>
+</html>

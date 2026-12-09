@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { startEffectRequest } from "@/utils/requests/start-effect-request";
 
 import { getMarketingProject } from "@/api/marketing";
 import type { Project } from "@/api/marketing/type";
@@ -14,26 +15,28 @@ export function useMarketingProject(id: string | undefined) {
   const project: Project | undefined = useMarketingStore((state) =>
     id ? state.projects[id] : undefined,
   );
-  const [status, setStatus] = useState<"loading" | "ready" | "error">(
-    project ? "ready" : "loading",
-  );
+  const [failedId, setFailedId] = useState<string>();
+  const status = project ? "ready" : failedId && failedId === id ? "error" : "loading";
 
   const load = useCallback(async () => {
     if (!id) return;
     try {
       useMarketingStore.getState().setProject(await getMarketingProject(id));
-      setStatus("ready");
+      setFailedId((failed) => (failed === id ? undefined : failed));
     } catch {
       // 全局提示已弹；有缓存时继续用缓存，没有缓存显示失败态
-      setStatus(useMarketingStore.getState().projects[id] ? "ready" : "error");
+      setFailedId(id);
     }
   }, [id]);
 
   useEffect(() => {
     if (!id) return;
-    setStatus(useMarketingStore.getState().projects[id] ? "ready" : "loading");
-    void load();
-    return useMarketingStore.getState().watch(id);
+    const stop = useMarketingStore.getState().watch(id);
+    const cancel = startEffectRequest(load);
+    return () => {
+      cancel();
+      stop();
+    };
   }, [id, load]);
 
   return { project, status, reload: load };

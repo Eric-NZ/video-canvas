@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import type { ObserveFacts, ObserveRunRef } from "../src/api/views.ts";
 import { AgentApiService } from "../src/api/service.ts";
 import { AgentError } from "../src/engine/errors.ts";
 import { codec, withEngine, type Env } from "./engine-helpers.ts";
@@ -175,11 +176,16 @@ test("观测接口只认服务令牌（不要用户头）；路径和查询参�
     const r = await e.start();
     await e.engine.idle();
     const noUser = { "x-agent-user": undefined };
-    const list = await h.call("GET", "/observe/runs?updated_after=0&limit=10", undefined, noUser);
+    const list = await h.call<ObserveRunRef[]>(
+      "GET",
+      "/observe/runs?updated_after=0&limit=10",
+      undefined,
+      noUser,
+    );
     assert.equal(list.status, 200);
     assert.equal(list.body.code, 0);
     assert.ok(list.body.data.some((x: { id: string }) => x.id === r.id));
-    const facts = await h.call("GET", `/observe/runs/${r.id}`, undefined, noUser);
+    const facts = await h.call<ObserveFacts>("GET", `/observe/runs/${r.id}`, undefined, noUser);
     assert.equal(facts.status, 200);
     assert.equal(facts.body.data.run.id, r.id);
 

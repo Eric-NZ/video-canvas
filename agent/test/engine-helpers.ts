@@ -1,4 +1,5 @@
 import { MemoryStorage, type SetTimer } from "@earendil-works/pi-durable";
+import type { AttachmentView } from "../src/attachments.ts";
 import { AgentEngine, type PublishedEvent } from "../src/engine/engine.ts";
 import { createIdCodec } from "../src/ids.ts";
 import { createPlatform } from "../src/platform-client.ts";
@@ -9,6 +10,25 @@ import type { WebTools } from "../src/web-access.ts";
 
 export const TOKEN = "service-token-0123456789abcdef0123456789";
 export const codec = createIdCodec("test-key");
+
+type EventPayloads = {
+  "message.user": {
+    id: string;
+    text: string;
+    steer?: boolean;
+    selection?: string[];
+    attachments?: AttachmentView[];
+  };
+  "message.done": Record<string, unknown> & { tool_calls: Array<{ name: string }> };
+  "card.shown": Record<string, unknown> & { card: { title: string } };
+  "run.usage": { spent_credits: number; context_tokens: number };
+  "run.status": Record<string, unknown> & { status: string; error?: string };
+  "tool.start": Record<string, unknown> & { id: string };
+};
+
+type EventPayload<Type extends string> = Type extends keyof EventPayloads
+  ? EventPayloads[Type]
+  : Record<string, unknown>;
 
 export interface Env {
   platform: ReturnType<typeof createPlatform>;
@@ -21,7 +41,7 @@ export interface Env {
   sessionId: string;
   start(over?: Partial<Parameters<AgentEngine["startRun"]>[0]>): Promise<Run>;
   types(): string[];
-  persisted(type: string): Array<Record<string, any>>;
+  persisted<Type extends string>(type: Type): EventPayload<Type>[];
   statuses(): string[];
   run(id: string): Run;
 }
@@ -106,11 +126,11 @@ export async function withEngine(
         ...over,
       }),
     types: () => store.listEvents(session.id, 0, 1000).map((x) => x.type),
-    persisted: (type) =>
+    persisted: <Type extends string>(type: Type) =>
       store
         .listEvents(session.id, 0, 1000)
         .filter((x) => x.type === type)
-        .map((x) => x.payload as Record<string, any>),
+        .map((x) => x.payload as EventPayload<Type>),
     statuses: () =>
       store
         .listEvents(session.id, 0, 1000)

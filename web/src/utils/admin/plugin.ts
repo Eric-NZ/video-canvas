@@ -234,7 +234,9 @@ export function findPluginVersion(
   const plugin = plugins.find((item) => item.key === pluginKey);
   const versions = plugin?.versions ?? [];
   return (
-    (version.id != null ? versions.find((item) => item.id === version.id) : undefined) ??
+    (version.id !== null && version.id !== undefined
+      ? versions.find((item) => item.id === version.id)
+      : undefined) ??
     (version.version ? versions.find((item) => item.version === version.version) : undefined)
   );
 }

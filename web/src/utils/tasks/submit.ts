@@ -1,6 +1,6 @@
 import type { CreateTaskItem } from "@/api/generation-task/type";
 import type { CanvasNodeData, NodeKind } from "@/types";
-import { readOutputs } from "@/utils/canvas/outputs";
+import { readGeneratedOutputs } from "@/utils/canvas/outputs";
 
 /** 提交失败后要在提交处就地告诉用户的话 */
 export type SubmitErrorInfo = {
@@ -100,7 +100,7 @@ export function buildSubmittedPatch(
   const taskId = ids[0];
   if (kind === "script") return { taskId, status: "running", text: null, error: null };
   // 旧画布的结果只存在 src 上，清掉之前先落进历史，重新生成后还能切回去
-  const outputs = data ? readOutputs(data) : [];
+  const outputs = data ? readGeneratedOutputs(data) : [];
   return {
     ...(outputs.length ? { outputs } : {}),
     taskId,

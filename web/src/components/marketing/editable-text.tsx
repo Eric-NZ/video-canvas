@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 
 import { cn } from "@/lib/utils";
 
@@ -37,12 +37,9 @@ export function EditableText({
   /** Esc 放弃：随后的失焦不保存 */
   const cancelled = useRef(false);
 
-  useEffect(() => {
-    if (!focused) setDraft(value);
-  }, [value, focused]);
-
   const handleFocus = () => {
     cancelled.current = false;
+    setDraft(value);
     setFocused(true);
   };
 
@@ -70,7 +67,7 @@ export function EditableText({
   if (multiline) {
     return (
       <textarea
-        value={draft}
+        value={focused ? draft : value}
         rows={rows}
         disabled={disabled}
         placeholder={placeholder}
@@ -86,7 +83,7 @@ export function EditableText({
   return (
     <input
       type="text"
-      value={draft}
+      value={focused ? draft : value}
       disabled={disabled}
       placeholder={placeholder}
       aria-label={ariaLabel}

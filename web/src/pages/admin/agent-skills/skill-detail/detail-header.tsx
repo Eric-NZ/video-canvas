@@ -160,7 +160,10 @@ export function DetailHeader({
               <Ellipsis />
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="w-44">
-              <DropdownMenuItem disabled={item.active_version == null} onClick={onDownload}>
+              <DropdownMenuItem
+                disabled={item.active_version === null || item.active_version === undefined}
+                onClick={onDownload}
+              >
                 <Download />
                 下载生效版本
               </DropdownMenuItem>

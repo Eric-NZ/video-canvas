@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
+import type { EventView, HistoryView, RunView } from "../src/api/views.ts";
+import type { ApprovalView } from "../src/engine/engine.ts";
 import { statusEvent } from "../src/engine/status.ts";
 import { codec } from "./engine-helpers.ts";
 import { withHttp } from "./http-helpers.ts";
@@ -10,16 +12,36 @@ import { withHttp } from "./http-helpers.ts";
  * TestGolden_RESTContract，Go 改了前端能看到的东西会让它失败，必须重新录制）。这里用 TypeScript 的 REST 接口和引擎
  * 跑同样的场景，逐类事件、逐个视图和录下来的比对：字段一个都不能多、不能少、类型不能变。
  */
-const golden = JSON.parse(
-  readFileSync(new URL("./golden/go-contract.json", import.meta.url), "utf8"),
-);
+const golden: {
+  events: Record<string, Record<string, unknown>> & {
+    "message.done": {
+      text: string;
+      thinking: string;
+      partial: boolean;
+      tool_calls: Array<{ name: string }>;
+    };
+  };
+  views: {
+    session: Record<string, unknown>;
+    models: unknown[];
+    run_started: RunView;
+    run_canceled: RunView;
+    approval_decided: ApprovalView;
+    undo: unknown;
+    feedback: unknown;
+    events: EventView[];
+    history: HistoryView;
+  };
+  run_statuses: Record<string, unknown>;
+  status_texts: Record<string, { title: string; hint: string }>;
+} = JSON.parse(readFileSync(new URL("./golden/go-contract.json", import.meta.url), "utf8"));
 const enc = (id: string) => codec.encode(BigInt(id));
 
 const RE_ID = /^[0-9a-f]{32}$/;
 const RE_TIME = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d/;
 const RE_NODE = /^n_[0-9a-f]{10}$/;
 /** 和 Go 录制时同样的规整：会变的值换成占位符 */
-function normalize(v: any): any {
+function normalize(v: unknown): unknown {
   if (Array.isArray(v)) return v.map(normalize);
   if (v && typeof v === "object")
     return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, normalize(x)]));
@@ -30,14 +52,16 @@ function normalize(v: any): any {
 
 const kind = (v: unknown) => (v === null ? "null" : Array.isArray(v) ? "array" : typeof v);
 /** 只看这一层：有哪些字段、各是什么类型（内容不定的字段，比如审批内容，不往里看） */
-const flat = (v: any) =>
-  Object.fromEntries(
+function flat(v: unknown) {
+  assert.ok(v !== null && typeof v === "object");
+  return Object.fromEntries(
     Object.entries(v)
       .sort(([a], [b]) => a.localeCompare(b))
       .map(([k, x]) => [k, kind(x)]),
   );
+}
 /** 往里看：每一层的字段和类型；数组看第一项 */
-function deep(v: any): any {
+function deep(v: unknown): unknown {
   if (Array.isArray(v)) return v.length ? [deep(v[0])] : [];
   if (v && typeof v === "object")
     return Object.fromEntries(
@@ -112,12 +136,8 @@ test("黄金文件对照：同样的场景，TypeScript 的 REST 接口和事件
       }),
     },
     async (h, e) => {
-      const views: Record<string, any> = {};
-      const events = (type: string) =>
-        e.store
-          .listEvents(e.sessionId, 0, 1000)
-          .filter((x) => x.type === type)
-          .map((x) => x.payload as Record<string, any>);
+      const views: Record<string, unknown> = {};
+      const events = e.persisted;
 
       // ---- 会话 ----
       const created = await h.call("POST", `/canvas/${enc("7")}/agent/sessions`, {
@@ -130,7 +150,7 @@ test("黄金文件对照：同样的场景，TypeScript 的 REST 接口和事件
 
       // ---- 一轮完整的运行 ----
       const sid = enc(e.sessionId);
-      const started = await h.call("POST", `/agent/sessions/${sid}/runs`, {
+      const started = await h.call<RunView>("POST", `/agent/sessions/${sid}/runs`, {
         message: "拆分镜",
         selection: ["n_script"],
         budget_credits: 50,
@@ -138,29 +158,31 @@ test("黄金文件对照：同样的场景，TypeScript 的 REST 接口和事件
       assert.equal(started.status, 202);
       views.run_started = normalize(started.body.data);
       const rid = started.body.data.id;
-      for (
-        let i = 0;
-        i < 300 &&
-        e.run(started.body.data && codec.decodeDecimal(rid)!).status !== "waiting_approval";
-        i++
-      )
+      const runId = codec.decodeDecimal(rid)!;
+      for (let i = 0; i < 300 && e.run(runId).status !== "waiting_approval"; i++)
         await new Promise((r) => setTimeout(r, 20));
-      const approval = e.store.listApprovals(codec.decodeDecimal(rid)!)[0];
-      const decided = await h.call("POST", `/agent/approvals/${enc(approval.id)}/decision`, {
-        decision: "approve",
-        items: [
-          { index: 0, approve: true, count: 1 },
-          { index: 1, approve: true },
-        ],
-        add_budget: 10,
-      });
+      const approval = e.store.listApprovals(runId)[0];
+      const decided = await h.call<ApprovalView>(
+        "POST",
+        `/agent/approvals/${enc(approval.id)}/decision`,
+        {
+          decision: "approve",
+          items: [
+            { index: 0, approve: true, count: 1 },
+            { index: 1, approve: true },
+          ],
+          add_budget: 10,
+        },
+      );
       views.approval_decided = normalize(decided.body.data);
       await e.engine.idle();
       const undo = await h.call("POST", `/agent/runs/${rid}/undo`);
       views.undo = normalize(undo.body.data);
 
       // ---- 第二轮：插话、取消 ----
-      const second = await h.call("POST", `/agent/sessions/${sid}/runs`, { message: "再来一轮" });
+      const second = await h.call<RunView>("POST", `/agent/sessions/${sid}/runs`, {
+        message: "再来一轮",
+      });
       const rid2 = second.body.data.id;
       for (let i = 0; i < 300 && !e.go.paths().some((p) => p.includes("/tools/model_list")); i++)
         await new Promise((r) => setTimeout(r, 20));
@@ -168,7 +190,7 @@ test("黄金文件对照：同样的场景，TypeScript 的 REST 接口和事件
         (await h.call("POST", `/agent/runs/${rid2}/interject`, { message: "再暖一点" })).status,
         200,
       );
-      const canceled = await h.call("POST", `/agent/runs/${rid2}/cancel`);
+      const canceled = await h.call<RunView>("POST", `/agent/runs/${rid2}/cancel`);
       views.run_canceled = normalize(canceled.body.data);
       await e.engine.idle();
 
@@ -182,8 +204,11 @@ test("黄金文件对照：同样的场景，TypeScript 的 REST 接口和事件
       assert.equal((await h.call("DELETE", `/agent/runs/${rid}/feedback`)).status, 200);
 
       // ---- 读 ----
-      const evs = await h.call("GET", `/agent/sessions/${sid}/events?after=0&limit=200`);
-      const hist = await h.call("GET", `/agent/sessions/${sid}/history`);
+      const evs = await h.call<EventView[]>(
+        "GET",
+        `/agent/sessions/${sid}/events?after=0&limit=200`,
+      );
+      const hist = await h.call<HistoryView>("GET", `/agent/sessions/${sid}/history`);
 
       // ===== 比对 =====
       // 视图：字段和类型一致（运行、会话）；运行视图的值也一致
@@ -196,14 +221,14 @@ test("黄金文件对照：同样的场景，TypeScript 的 REST 接口和事件
         flat(golden.views.run_canceled),
         "取消返回的运行视图",
       );
-      assert.equal(views.run_canceled.status, golden.views.run_canceled.status);
+      assert.equal(canceled.body.data.status, golden.views.run_canceled.status);
       assert.deepEqual(
         flat(views.approval_decided),
         flat(golden.views.approval_decided),
         "审批决定返回的视图",
       );
-      assert.equal(views.approval_decided.status, golden.views.approval_decided.status);
-      assert.equal(views.approval_decided.kind, golden.views.approval_decided.kind);
+      assert.equal(decided.body.data.status, golden.views.approval_decided.status);
+      assert.equal(decided.body.data.kind, golden.views.approval_decided.kind);
       assert.deepEqual(flat(views.undo), flat(golden.views.undo), "撤销的结果");
       assert.deepEqual(views.feedback, golden.views.feedback, "评价的视图（Go 录的就是这组输入）");
 
@@ -218,10 +243,10 @@ test("黄金文件对照：同样的场景，TypeScript 的 REST 接口和事件
       );
       assert.equal(typeof hist.body.data.has_more, "boolean");
       assert.ok(
-        golden.views.events.every((ev: any) => ev.canvas_id === null),
+        golden.views.events.every((event) => event.canvas_id === null),
         "Go 的回放里 canvas_id 是 null",
       );
-      assert.ok(evs.body.data.every((ev: any) => ev.canvas_id === null));
+      assert.ok(evs.body.data.every((event) => event.canvas_id === null));
 
       // 事件：每一类的内容
       const mine = (type: string) => events(type)[0];
@@ -246,14 +271,10 @@ test("黄金文件对照：同样的场景，TypeScript 的 REST 接口和事件
         [want("tool.start").label, want("tool.start").verb],
       );
       const done = events("message.done").find((m) => m.thinking)!;
+      const goldenDone = golden.events["message.done"];
       assert.deepEqual(
         [done.text, done.thinking, done.partial, done.tool_calls[0].name],
-        [
-          want("message.done").text,
-          want("message.done").thinking,
-          want("message.done").partial,
-          want("message.done").tool_calls[0].name,
-        ],
+        [goldenDone.text, goldenDone.thinking, goldenDone.partial, goldenDone.tool_calls[0].name],
       );
       assert.deepEqual(normalize(mine("approval.created")), want("approval.created"));
       assert.deepEqual(
@@ -265,15 +286,13 @@ test("黄金文件对照：同样的场景，TypeScript 的 REST 接口和事件
       assert.deepEqual(normalize(mine("feedback.cleared")), want("feedback.cleared"));
 
       // run.status：Go 录到的每一种状态，内容完全一致（标题和提示文字就在里面）
-      const seen: Record<string, any> = {};
+      const seen: Record<string, unknown> = {};
       for (const p of events("run.status")) seen[p.status] ??= normalize(p);
       for (const [status, payload] of Object.entries(golden.run_statuses)) {
         assert.deepEqual(seen[status], payload, `run.status ${status}`);
       }
       // 其余的状态文字，不靠场景走到，直接对 Go 的表
-      for (const [status, t] of Object.entries(
-        golden.status_texts as Record<string, { title: string; hint: string }>,
-      )) {
+      for (const [status, t] of Object.entries(golden.status_texts)) {
         const ev = statusEvent(status);
         assert.deepEqual([ev.title ?? "", ev.hint ?? ""], [t.title, t.hint], `状态文字 ${status}`);
       }

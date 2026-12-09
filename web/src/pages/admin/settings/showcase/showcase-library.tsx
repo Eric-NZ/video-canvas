@@ -1,3 +1,4 @@
+import { startEffectRequest } from "@/utils/requests/start-effect-request";
 import { useCallback, useEffect, useState } from "react";
 import { Check, Loader2, TriangleAlert, X } from "lucide-react";
 
@@ -87,7 +88,7 @@ function LibraryBody({
   );
 
   useEffect(() => {
-    void loadNext(1);
+    return startEffectRequest(() => void loadNext(1));
   }, [loadNext]);
 
   const toggle = (id: number) =>

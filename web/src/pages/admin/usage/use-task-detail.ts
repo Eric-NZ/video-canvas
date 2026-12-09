@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useStateForScope } from "@/hooks/use-state-for-scope";
 
 import { getUsageDetail } from "@/api/admin/usage";
 import type { UsageDetail } from "@/api/admin/usage/type";
@@ -23,17 +24,16 @@ function usePageVisible() {
  * @param ref 任务编号；null 表示抽屉没有打开
  */
 export function useTaskDetail(ref: string | null) {
-  const [phase, setPhase] = useState<DetailPhase>("loading");
-  const [detail, setDetail] = useState<UsageDetail | null>(null);
   const [attempt, setAttempt] = useState(0);
+  const scope = [ref, attempt];
+  const [phase, setPhase] = useStateForScope<DetailPhase>(scope, "loading");
+  const [detail, setDetail] = useStateForScope<UsageDetail | null>(scope, null);
   const seq = useRef(0);
   const visible = usePageVisible();
 
   useEffect(() => {
     const mine = ++seq.current;
     if (!ref) return;
-    setPhase("loading");
-    setDetail(null);
     getUsageDetail(ref)
       .then((next) => {
         if (mine !== seq.current) return;
@@ -43,7 +43,10 @@ export function useTaskDetail(ref: string | null) {
       .catch((error: unknown) => {
         if (mine === seq.current) setPhase(isTaskNotFound(error) ? "notfound" : "error");
       });
-  }, [ref, attempt]);
+    return () => {
+      seq.current += 1;
+    };
+  }, [ref, attempt, setDetail, setPhase]);
 
   const status = detail?.task.status;
   const polling = !!ref && !!status && shouldPoll(status, visible);
@@ -58,7 +61,7 @@ export function useTaskDetail(ref: string | null) {
         .catch(() => undefined);
     }, TASK_POLL_MS);
     return () => clearInterval(timer);
-  }, [ref, polling]);
+  }, [ref, polling, setDetail]);
 
   const retry = useCallback(() => setAttempt((n) => n + 1), []);
   return {

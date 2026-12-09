@@ -9,6 +9,32 @@ const proxyTarget = process.env.VITE_PROXY_TARGET ?? "http://localhost:8080";
 // https://vite.dev/config/
 export default defineConfig({
   plugins: [react(), tailwindcss()],
+  build: {
+    rolldownOptions: {
+      output: {
+        strictExecutionOrder: true,
+        codeSplitting: {
+          groups: [
+            {
+              name: "vendor",
+              test: /[\\/]node_modules[\\/]/,
+              priority: 2,
+              maxSize: 460_000,
+              entriesAware: true,
+              entriesAwareMergeThreshold: 24_000,
+            },
+            {
+              name: "canvas",
+              test: /[\\/]src[\\/](components[\\/]canvas[^\\/]*|utils[\\/]canvas)[\\/]/,
+              minSize: 220_000,
+              maxSize: 650_000,
+              entriesAware: true,
+            },
+          ],
+        },
+      },
+    },
+  },
   server: {
     proxy: {
       // 开发时 VITE_API_BASE_URL 用相对地址 /api/v1，请求与 WebSocket 都走这条代理，

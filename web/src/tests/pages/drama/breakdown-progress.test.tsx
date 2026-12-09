@@ -1,3 +1,4 @@
+import type { DramaWorkspaceContext as DramaWorkspaceContextType } from "@/pages/drama/workspace/context";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 
 import type { DramaJob } from "@/api/drama/type";
@@ -12,7 +13,7 @@ import { installDom, type DomEnv } from "@/tests/helpers/dom";
 
 let dom: DomEnv;
 let BreakdownProgress: typeof BreakdownProgressType;
-let Context: typeof import("@/pages/drama/workspace/context").DramaWorkspaceContext;
+let Context: typeof DramaWorkspaceContextType;
 beforeAll(async () => {
   dom = await installDom();
   BreakdownProgress = (await import("@/pages/drama/workspace/breakdown-progress"))

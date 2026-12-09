@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { useStateForScope } from "@/hooks/use-state-for-scope";
 import {
   AlertCircle,
   AudioLines,
@@ -140,16 +141,15 @@ function VoiceDeleteSession({
 }) {
   const [references, setReferences] = useState<AssetReferenceDto[]>([]);
   const [confirmationToken, setConfirmationToken] = useState("");
-  const [phase, setPhase] = useState<
-    "loading" | "ready" | "load-error" | "refreshing" | "refresh-error" | "confirming" | "deleting"
-  >("loading");
   const [attempt, setAttempt] = useState(0);
+  const [phase, setPhase] = useStateForScope<
+    "loading" | "ready" | "load-error" | "refreshing" | "refresh-error" | "confirming" | "deleting"
+  >([assetId, attempt, open], "loading");
   const groups = useMemo(() => groupReferences(references), [references]);
 
   useEffect(() => {
     if (!open || !assetId) return;
     let alive = true;
-    setPhase("loading");
     getAssetReferences(assetId)
       .then(({ items, confirmationToken: nextToken }) => {
         if (!alive) return;
@@ -163,7 +163,7 @@ function VoiceDeleteSession({
     return () => {
       alive = false;
     };
-  }, [assetId, attempt, open]);
+  }, [assetId, attempt, open, setPhase]);
 
   const refreshAfterConflict = async (error?: ApiError) => {
     if (error) {

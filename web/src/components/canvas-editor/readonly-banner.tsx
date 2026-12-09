@@ -1,5 +1,5 @@
 import { Eye, Loader2 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 
 import { cn } from "@/lib/utils";
 import type { TakeoverState } from "@/hooks/use-canvas-lock";
@@ -29,10 +29,8 @@ export function ReadOnlyBanner({
   // 强夺是不可逆的：对方没存上的改动会直接丢。第一次点只把按钮换成确认，
   // 再点一次才真抢——与 issue 里「弹二次确认」是同一件事，只是不弹窗。
   const [confirmSteal, setConfirmSteal] = useState(false);
-  useEffect(() => {
-    if (takeoverState !== "no-response") setConfirmSteal(false);
-  }, [takeoverState]);
   const stealing = takeoverState === "no-response";
+  if (!stealing && confirmSteal) setConfirmSteal(false);
   const label = stealing && confirmSteal ? "确认接管" : LABEL[takeoverState];
   return (
     <div className="pointer-events-none absolute inset-x-0 bottom-3.5 z-50 flex justify-center px-3">

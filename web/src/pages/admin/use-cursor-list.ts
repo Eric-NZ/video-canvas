@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useStateForScope } from "@/hooks/use-state-for-scope";
 
 import type { CursorPage } from "@/api/admin/users/type.d";
 
@@ -15,11 +16,12 @@ export function useCursorList<T>(
   key: string,
   load: (cursor: string | null) => Promise<CursorPage<T>>,
 ) {
-  const [items, setItems] = useState<T[]>([]);
-  const [cursor, setCursor] = useState<string | null>(null);
-  const [state, setState] = useState<ListLoad>("loading");
-  const [loadingMore, setLoadingMore] = useState(false);
   const [attempt, setAttempt] = useState(0);
+  const scope = [key, attempt];
+  const [items, setItems] = useStateForScope<T[]>(scope, []);
+  const [cursor, setCursor] = useStateForScope<string | null>(scope, null);
+  const [state, setState] = useStateForScope<ListLoad>(scope, "loading");
+  const [loadingMore, setLoadingMore] = useStateForScope(scope, false);
   const seq = useRef(0);
   const loadRef = useRef(load);
   useEffect(() => {
@@ -28,9 +30,6 @@ export function useCursorList<T>(
 
   useEffect(() => {
     const mine = ++seq.current;
-    setState("loading");
-    setItems([]);
-    setCursor(null);
     loadRef
       .current(null)
       .then((page) => {
@@ -43,7 +42,10 @@ export function useCursorList<T>(
         // 全局 toast 已弹；页签里给「加载失败 · 重试」
         if (mine === seq.current) setState("error");
       });
-  }, [key, attempt]);
+    return () => {
+      seq.current += 1;
+    };
+  }, [key, attempt, setCursor, setItems, setState]);
 
   const more = useCallback(() => {
     if (!cursor || loadingMore) return;
@@ -57,8 +59,10 @@ export function useCursorList<T>(
         setCursor(page.next_cursor);
       })
       .catch(() => undefined)
-      .finally(() => setLoadingMore(false));
-  }, [cursor, loadingMore]);
+      .finally(() => {
+        if (mine === seq.current) setLoadingMore(false);
+      });
+  }, [cursor, loadingMore, setCursor, setItems, setLoadingMore]);
 
   return {
     items,

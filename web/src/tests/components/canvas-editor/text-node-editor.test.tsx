@@ -6,6 +6,12 @@ import { installDom } from "@/tests/helpers/dom";
 
 test("文本节点卡片卸载后，弹窗保留草稿并按打开时的编辑来源提交", async () => {
   const dom = await installDom();
+  Object.assign(dom.win.Range.prototype, {
+    getClientRects: () => [],
+    getBoundingClientRect: () => new dom.win.DOMRect(),
+  });
+  const browserError = mock((_event: ErrorEvent) => {});
+  dom.win.addEventListener("error", browserError);
   const { ReactFlowProvider, useStoreApi } = await import("@xyflow/react");
   const { NodeExtensionsProvider } = await import("@/components/canvas-editor/extensions");
   const { TextCanvasNode } = await import("@/components/canvas-editor/text-node");
@@ -61,6 +67,8 @@ test("文本节点卡片卸载后，弹窗保留草稿并按打开时的编辑�
     await dom.act(async () => {
       field.editor.commands.setContent("正在编辑的正文");
     });
+    await dom.flush(40);
+    expect(browserError).not.toHaveBeenCalled();
     await dom.click(view.container.querySelector("[data-receive]"));
     expect(view.container.querySelector('[title="双击编辑"]')).toBeNull();
     expect(dom.win.document.querySelector(selector)).toBe(field);

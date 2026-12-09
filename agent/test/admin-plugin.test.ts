@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { createServer } from "node:http";
 import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
+import type { RunView, SessionView } from "../src/api/views.ts";
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
 import { AgentEngine } from "../src/engine/engine.ts";
 import { createPlatform } from "../src/platform-client.ts";
@@ -84,8 +85,8 @@ test("真实试跑先审批，决定立即返回，终态经事件和历史交�
     },
     async (h, e) => {
       const headers = { "x-agent-role": "admin" };
-      const sid = (await h.call("POST", "/admin/sessions", {}, headers)).body.data.id;
-      const run = await h.call(
+      const sid = (await h.call<SessionView>("POST", "/admin/sessions", {}, headers)).body.data.id;
+      const run = await h.call<RunView>(
         "POST",
         `/agent/sessions/${sid}/runs`,
         { message: "测试平台" },
@@ -110,7 +111,7 @@ test("真实试跑先审批，决定立即返回，终态经事件和历史交�
         );
       assert.match(JSON.stringify(screenshot), /"asset_id":"44"/);
       assert.equal(called, 0, "截图插话不能代替批准");
-      const deciding = h.call(
+      const deciding = h.call<{ status: string; result: unknown }>(
         "POST",
         `/agent/approvals/${codec.encodeDecimal(approval.id)}/decision`,
         { decision: "approve" },

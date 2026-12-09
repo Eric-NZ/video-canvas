@@ -40,6 +40,19 @@ describe("readOutputs：读出节点的历次产物", () => {
 });
 
 describe("appendOutput / selectOutput", () => {
+  test("新增产物不挤掉短剧候选，且导入未采用状态可保留和修改", () => {
+    const importedOutputs = Array.from({ length: 51 }, (_, index) => out(`import-${index}`));
+    const data = makeData({ importedOutputs, outputSelection: "none" } as Partial<CanvasNodeData>);
+    expect(readOutputs(data)).toHaveLength(51);
+    expect(activeOutputIdOf(data)).toBeUndefined();
+    const selected = { ...data, ...selectOutput(data, "import-0") };
+    expect(activeOutputIdOf(selected)).toBe("import-0");
+    const added = { ...selected, ...appendOutput(selected, out("new")) };
+    expect(added.outputs?.map(({ id }) => id)).toEqual(["new"]);
+    expect(readOutputs(added)).toHaveLength(52);
+    expect(activeOutputIdOf(added)).toBe("new");
+  });
+
   test("新产物追加到末尾并设为当前版本，镜像字段跟着换", () => {
     const data: CanvasNodeData = makeData({ outputs: [out("1")], activeOutputId: "1" });
     const patch = appendOutput(data, out("2", { mediaType: "video", src: "/files/2.mp4" }));

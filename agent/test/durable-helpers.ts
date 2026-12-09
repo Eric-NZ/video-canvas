@@ -14,7 +14,7 @@ export const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))
 
 /** 一轮模型回答里调一个或几个工具 */
 export const callTools = (
-  ...calls: Array<{ id: string; name: string; args?: Record<string, any> }>
+  ...calls: Array<{ id: string; name: string; args?: Parameters<typeof fauxToolCall>[1] }>
 ) =>
   fauxAssistantMessage(
     calls.map((c) => fauxToolCall(c.name, c.args ?? {}, { id: c.id })),

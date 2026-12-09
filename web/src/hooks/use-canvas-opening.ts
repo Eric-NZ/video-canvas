@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useStateForScope } from "./use-state-for-scope";
 
 import { getCanvas } from "@/api/canvas";
 import { draftStore } from "@/utils/canvas/draft-idb";
@@ -21,16 +22,14 @@ import type { CanvasLockStatus } from "./use-canvas-lock";
  * 拿旧版本号去保存会直接撞 409。mountSeq 每次加载完加一，页面把它拼进 key 就能强制重挂编辑器。
  */
 export function useCanvasOpening(canvasId: string | undefined, status: CanvasLockStatus) {
-  const [opened, setOpened] = useState<OpenedCanvas | null>(null);
-  const [error, setError] = useState(false);
+  const [opened, setOpened] = useStateForScope<OpenedCanvas | null>([canvasId], null);
+  const [error, setError] = useStateForScope([canvasId], false);
   const [mountSeq, setMountSeq] = useState(0);
   /** 上一次加载用的是哪种口径；换画布时清空 */
   const loadedRef = useRef<"edit" | "preview" | null>(null);
 
   useEffect(() => {
     loadedRef.current = null;
-    setOpened(null);
-    setError(false);
   }, [canvasId]);
 
   const mode = status === "held" ? "edit" : status === "waiting" ? "preview" : null;
@@ -41,7 +40,6 @@ export function useCanvasOpening(canvasId: string | undefined, status: CanvasLoc
     if (previous === mode) return;
     // 编辑权被拿走了：眼前这份图留着继续看，不重拉——重拉会把还没存上的改动直接盖掉
     if (previous === "edit" && mode === "preview") return;
-    loadedRef.current = mode;
     let active = true;
     const userId = getCurrentUserId();
     const request =
@@ -57,6 +55,8 @@ export function useCanvasOpening(canvasId: string | undefined, status: CanvasLoc
     void request
       .then((value) => {
         if (!active) return;
+        loadedRef.current = mode;
+        setError(false);
         setOpened(value);
         setMountSeq((seq) => seq + 1);
       })
@@ -66,12 +66,15 @@ export function useCanvasOpening(canvasId: string | undefined, status: CanvasLoc
     return () => {
       active = false;
     };
-  }, [canvasId, mode]);
+  }, [canvasId, mode, setError, setOpened]);
 
-  const replace = useCallback((value: OpenedCanvas) => {
-    setOpened(value);
-    setMountSeq((seq) => seq + 1);
-  }, []);
+  const replace = useCallback(
+    (value: OpenedCanvas) => {
+      setOpened(value);
+      setMountSeq((seq) => seq + 1);
+    },
+    [setOpened],
+  );
 
   return { opened, error, mountSeq, readOnly: status !== "held", replace };
 }

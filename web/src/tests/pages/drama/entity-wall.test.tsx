@@ -1,3 +1,4 @@
+import type { EntityWall as EntityWallType } from "@/pages/drama/workspace/script-editor/entity-wall";
 import {
   afterAll,
   afterEach,
@@ -16,7 +17,7 @@ import service from "@/utils/requests/service";
 /** 人物页 / 地点页的卡片墙：直接读写剧本人物表、地点表，改完通知工作台刷新，剧本那边跟着同步。 */
 
 let dom: DomEnv;
-let EntityWall: typeof import("@/pages/drama/workspace/script-editor/entity-wall").EntityWall;
+let EntityWall: typeof EntityWallType;
 beforeAll(async () => {
   dom = await installDom();
   ({ EntityWall } = await import("@/pages/drama/workspace/script-editor/entity-wall"));
@@ -79,7 +80,9 @@ const card = (c: HTMLElement, name: string) =>
     (el) => el.querySelector<HTMLInputElement>("input[aria-label=名字]")?.value === name,
   )!;
 const key = (el: Element, k: string) =>
-  el.dispatchEvent(new dom.win.KeyboardEvent("keydown", { key: k, bubbles: true }));
+  dom.act(() => {
+    el.dispatchEvent(new dom.win.KeyboardEvent("keydown", { key: k, bubbles: true }));
+  });
 
 describe("人物卡片墙", () => {
   test("一人一张卡：名字、别名、小传、待确认；没有资产图时图位显示首字", async () => {
@@ -142,7 +145,9 @@ describe("人物卡片墙", () => {
     const img = card(m.container, "闰土").querySelector("img")!;
     Object.defineProperty(img, "naturalWidth", { value: 1600 });
     Object.defineProperty(img, "naturalHeight", { value: 900 });
-    img.dispatchEvent(new dom.win.Event("load"));
+    await dom.act(() => {
+      img.dispatchEvent(new dom.win.Event("load"));
+    });
     await until(() => Math.abs(Number(ratioOf("迅哥儿")) - 1600 / 900) < 0.01);
     expect(Number(ratioOf("闰土"))).toBeCloseTo(1600 / 900);
     expect(img.className).toContain("object-contain");
@@ -159,7 +164,7 @@ describe("人物卡片墙", () => {
       "input[aria-label=名字]",
     )!;
     await dom.type(name, "少年迅哥儿");
-    key(name, "Enter");
+    await key(name, "Enter");
     await until(() => rows.c2.name === "少年迅哥儿");
     expect(patch.mock.calls[0][0]).toBe("/dramas/1a2b/script-characters/c2");
 
@@ -167,13 +172,15 @@ describe("人物卡片墙", () => {
     await dom.click(c1.querySelector<HTMLButtonElement>("[data-add-alias]"));
     const alias = c1.querySelector<HTMLInputElement>("input[aria-label=新别名]")!;
     await dom.type(alias, "水生的爹");
-    key(alias, "Enter");
+    await key(alias, "Enter");
     await until(() => rows.c1.aliases.includes("水生的爹"));
     expect(rows.c1.aliases).toEqual(["少年闰土", "水生的爹"]);
 
     const note = card(m.container, "闰土").querySelector("textarea")!;
     await dom.type(note, "忙月的儿子，来自海边沙地。");
-    note.dispatchEvent(new dom.win.FocusEvent("focusout", { bubbles: true }));
+    await dom.act(() => {
+      note.dispatchEvent(new dom.win.FocusEvent("focusout", { bubbles: true }));
+    });
     await until(() => rows.c1.note === "忙月的儿子，来自海边沙地。");
     // 每次写完都重读表并通知工作台刷新
     await until(() => changed >= 3);
@@ -190,7 +197,7 @@ describe("人物卡片墙", () => {
       return el!;
     })();
     await dom.type(input, "迅哥儿的父亲");
-    key(input, "Enter");
+    await key(input, "Enter");
     await until(() => !!card(m.container, "迅哥儿的父亲"));
     expect(post.mock.calls[0][0]).toBe("/dramas/1a2b/script-characters");
     await m.unmount();

@@ -1,4 +1,5 @@
 import { SearchX } from "lucide-react";
+import { useStateForScope } from "@/hooks/use-state-for-scope";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useLocation, useNavigate } from "react-router";
 
@@ -87,10 +88,9 @@ export default function UsagePage() {
   // 摘要与列表用同一组筛选；翻页不重新取
   const summaryKey = JSON.stringify({ q, urlFilters });
   const [summary, setSummary] = useState<UsageSummary | null>(null);
-  const [summaryLoading, setSummaryLoading] = useState(true);
+  const [summaryLoading, setSummaryLoading] = useStateForScope([summaryKey], true);
   useEffect(() => {
     let alive = true;
-    setSummaryLoading(true);
     const query = JSON.parse(summaryKey) as { q: string; urlFilters: Record<string, string> };
     getUsageSummary(usageSummaryRequest({ q: query.q, filters: query.urlFilters }))
       .then((next) => {
@@ -105,7 +105,7 @@ export default function UsagePage() {
     return () => {
       alive = false;
     };
-  }, [summaryKey]);
+  }, [summaryKey, setSummaryLoading]);
 
   // 抽屉：关闭时保留任务编号，等关闭动画播完
   const [drawerOpen, setDrawerOpen] = useState(false);

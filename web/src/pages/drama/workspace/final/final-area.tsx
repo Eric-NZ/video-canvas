@@ -1,4 +1,5 @@
 import { motion, useAnimationControls, useReducedMotion } from "motion/react";
+import { startEffectRequest } from "@/utils/requests/start-effect-request";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import type { ExportSpec } from "@/api/drama/type";
@@ -131,19 +132,27 @@ export function FinalArea({
     [drama.title, no],
   );
 
+  const composeJob =
+    phase.kind === "composing" && phase.jobId
+      ? jobs.find((item) => item.id === phase.jobId)
+      : undefined;
+  if (
+    shownEpisode === no &&
+    (composeJob?.status === "failed" || composeJob?.status === "canceled")
+  ) {
+    const message =
+      composeJob.status === "canceled"
+        ? "合成已取消"
+        : composeJob.errorMessage || "合成失败，请重试";
+    setPhase({ kind: "failed", at: "composing", message });
+  }
+
   // 跟踪本次提交的任务；断线时用重新拉取的集详情恢复下载
   useEffect(() => {
     if (phase.kind !== "composing" || !phase.jobId) return;
-    const job = jobs.find((item) => item.id === phase.jobId);
-    if (job && (job.status === "failed" || job.status === "canceled")) {
-      const message =
-        job.status === "canceled" ? "合成已取消" : job.errorMessage || "合成失败，请重试";
-      setPhase({ kind: "failed", at: "composing", message });
-      return;
-    }
-    const url = composedExportUrl(job, episode, spec, phase.previousAssetId);
-    if (url) void downloadFinal(url);
-  }, [phase, jobs, episode, downloadFinal, spec]);
+    const url = composedExportUrl(composeJob, episode, spec, phase.previousAssetId);
+    if (url) return startEffectRequest(() => void downloadFinal(url));
+  }, [phase, composeJob, episode, downloadFinal, spec]);
 
   // 片场改了采用、增删片段、改顺序：内容稳定后对账一次
   const signature = segments

@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import type { AddressInfo } from "node:net";
 import { test } from "node:test";
 import { Harness, MemoryStorage, createRegistry } from "@earendil-works/pi-durable";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
@@ -264,7 +265,7 @@ test("模型代理回错误：HTTP 状态和业务错误码（响应头）交给
     });
   });
   await new Promise<void>((r) => srv.listen(0, "127.0.0.1", r));
-  const port = (srv.address() as import("node:net").AddressInfo).port;
+  const port = (srv.address() as AddressInfo).port;
   const contexts = createRunContexts();
   const errors: Array<{ status: number; code: number | undefined; purpose: string }> = [];
   const calls: unknown[] = [];

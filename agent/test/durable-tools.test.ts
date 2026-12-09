@@ -425,7 +425,7 @@ test("plan_update：本地校验（规则和措辞与 Go 一致），通过后�
   ));
 
 test("plan_update 的错误：步数过多、标题为空或过长、状态不对", async () => {
-  const bad: Array<[unknown, RegExp]> = [
+  const bad: Array<[NonNullable<Parameters<typeof callTools>[0]["args"]>, RegExp]> = [
     [
       { steps: Array.from({ length: 13 }, () => ({ title: "x", status: "todo" })) },
       /计划最多 12 步/,
@@ -447,10 +447,7 @@ test("plan_update 的错误：步数过多、标题为空或过长、状态不�
   ];
   for (const [args, want] of bad) {
     await withEnv(
-      [
-        callTools({ id: "c1", name: "plan_update", args: args as Record<string, unknown> }),
-        fauxAssistantMessage("好"),
-      ],
+      [callTools({ id: "c1", name: "plan_update", args }), fauxAssistantMessage("好")],
       {},
       async (e) => {
         await e.ask();
@@ -508,7 +505,7 @@ test("show_card：本地校验，通过后交给宿主发 card.shown（id 是工
   ));
 
 test("show_card 的错误：非法参数返回 IsError 和中文原因，不发事件", async () => {
-  const bad: Array<[Record<string, unknown>, RegExp]> = [
+  const bad: Array<[NonNullable<Parameters<typeof callTools>[0]["args"]>, RegExp]> = [
     [{ ...CARD, kind: "chart" }, /kind 只能是 summary 或 table/],
     [{ ...CARD, title: "字".repeat(41) }, /title 不能为空，且不超过 40 个字/],
     [

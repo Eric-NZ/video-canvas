@@ -9,7 +9,7 @@ import {
   type FilingBatchItem,
   type FilingBatchMode,
 } from "@/api/virtual-human/filing-batch";
-import type { VirtualHumanDto } from "@/api/virtual-human/type";
+import type { FilingChannelOption, VirtualHumanDto } from "@/api/virtual-human/type";
 import { AssetCover } from "@/components/assets/asset-card";
 import { DialogSession } from "@/components/dialog-session";
 import { Button } from "@/components/ui/button";
@@ -23,7 +23,6 @@ import {
 } from "@/utils/virtual-human/filing-batch";
 import { validateHumanName } from "@/utils/virtual-human/virtual-human";
 
-import type { FilingChannelOption } from "@/api/virtual-human/type";
 import { FilingChannelPicker } from "./filing-channel-picker";
 
 type FilingBatchDialogProps = {

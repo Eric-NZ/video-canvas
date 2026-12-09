@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
+import { useStateForScope } from "@/hooks/use-state-for-scope";
 import { Copy, Film, Image as ImageIcon, Loader2, Video } from "lucide-react";
 import { toast } from "sonner";
 
@@ -52,16 +53,15 @@ export function PromptDialog({
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }) {
-  const [state, setState] = useState<
+  const [state, setState] = useStateForScope<
     | { status: "loading" }
     | { status: "error" }
     | { status: "ready"; format: string; prompt: string }
-  >({ status: "loading" });
+  >([open, script.id, script.revision, videoModel], { status: "loading" });
 
   useEffect(() => {
     if (!open) return;
     let alive = true;
-    setState({ status: "loading" });
     getMarketingPrompt(script.id, videoModel)
       .then((res) => alive && setState({ status: "ready", format: res.format, prompt: res.prompt }))
       .catch(() => alive && setState({ status: "error" }));
@@ -69,7 +69,7 @@ export function PromptDialog({
       alive = false;
     };
     // 提示词随脚本内容（revision）变化而变化
-  }, [open, script.id, script.revision, videoModel]);
+  }, [open, script.id, script.revision, videoModel, setState]);
 
   const copy = async () => {
     if (state.status !== "ready") return;

@@ -18,7 +18,6 @@ import {
 import { getMeLedger } from "@/api/me";
 import type { LedgerFilter, LedgerPageDto, LedgerPageSize, LedgerType } from "@/api/me/type";
 import { Segmented } from "@/components/home/segmented";
-import { openPaymentStore } from "@/components/payment/payment-dialog";
 import { Button } from "@/components/ui/button";
 import {
   Select,
@@ -31,7 +30,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { DURATION, EASE_OUT_CSS, ms } from "@/lib/motion";
 import { cn } from "@/lib/utils";
 import { useCreditsStore } from "@/store/credits";
-import { usePaymentEnabled } from "@/store/payment";
+import { showPaymentStore, usePaymentEnabled } from "@/store/payment";
 import {
   DEFAULT_LEDGER_PAGE_SIZE,
   formatLedgerTime,
@@ -382,7 +381,7 @@ export function CreditsTab() {
         <BalanceCard label="冻结" value={credits?.frozen} hint="进行中任务占用" />
       </div>
       {payEnabled ? (
-        <Button className="justify-self-start" onClick={() => openPaymentStore()}>
+        <Button className="justify-self-start" onClick={() => void showPaymentStore()}>
           <Wallet /> 充值积分
         </Button>
       ) : null}
