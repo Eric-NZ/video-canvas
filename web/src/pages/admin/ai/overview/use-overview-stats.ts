@@ -1,4 +1,3 @@
-import { startEffectRequest } from "@/utils/requests/start-effect-request";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { getAdminOverview, getAdminStats, listChannelLoads } from "@/api/admin/ai";
@@ -43,7 +42,7 @@ export function useOverviewStats() {
   );
 
   useEffect(() => {
-    return startEffectRequest(() => void load(days, false));
+    void load(days, false);
   }, [days, load]);
   useVisibleInterval(() => void load(days, true), STATS_POLL_MS);
 
@@ -83,7 +82,7 @@ export function useChannelLoads() {
   }, [aliveRef]);
 
   useEffect(() => {
-    return startEffectRequest(reload);
+    void reload();
   }, [reload]);
   useVisibleInterval(() => void reload(), LOADS_POLL_MS);
 
@@ -112,7 +111,7 @@ export function useOverview() {
   }, [aliveRef]);
 
   useEffect(() => {
-    return startEffectRequest(reload);
+    void reload();
   }, [reload]);
 
   return { overview, status, reload };

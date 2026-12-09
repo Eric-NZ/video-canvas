@@ -84,7 +84,7 @@ function SkillDetail({ name, onDeleted }: { name: string; onDeleted: () => void 
           else out.set("tab", next.tab);
         }
         if (next.v !== undefined) {
-          if (next.v === null || next.v === undefined) out.delete("v");
+          if (next.v == null) out.delete("v");
           else out.set("v", String(next.v));
         }
         return out;
@@ -113,8 +113,7 @@ function SkillDetail({ name, onDeleted }: { name: string; onDeleted: () => void 
   }
 
   const filesVersion = viewVersion ?? item.active_version ?? item.versions[0]?.version ?? null;
-  const pending =
-    item.pending_version && item.active_version !== null && item.active_version !== undefined;
+  const pending = item.pending_version && item.active_version != null;
 
   return (
     <>
@@ -122,11 +121,7 @@ function SkillDetail({ name, onDeleted }: { name: string; onDeleted: () => void 
         <DetailHeader
           item={item}
           onRenamed={api.replaceItem}
-          onDownload={() =>
-            item.active_version !== null &&
-            item.active_version !== undefined &&
-            void api.download(item.active_version)
-          }
+          onDownload={() => item.active_version != null && void api.download(item.active_version)}
           onDelete={() => void api.removeSkill()}
         />
         {pending && (
@@ -148,7 +143,7 @@ function SkillDetail({ name, onDeleted }: { name: string; onDeleted: () => void 
               </Button>
               <Button
                 size="sm"
-                disabled={api.busyVersion !== null && api.busyVersion !== undefined}
+                disabled={api.busyVersion != null}
                 onClick={() => void api.activateVersion(item.latest_version)}
               >
                 设为生效
@@ -242,7 +237,7 @@ function FilesTab({
   const { loadVersion } = api;
 
   useEffect(() => {
-    if (item.readonly || version === null || version === undefined) return;
+    if (item.readonly || version == null) return;
     let stale = false;
     loadVersion(version).then(
       (next) => !stale && setView(next),
@@ -255,7 +250,7 @@ function FilesTab({
 
   const readVersionFile = useCallback(
     (path: string): Promise<SkillFileContent> =>
-      version === null || version === undefined
+      version == null
         ? Promise.reject(new Error("没有版本"))
         : getSkillFile(item.name, version, path),
     [item.name, version],
@@ -304,8 +299,8 @@ function FilesTab({
           variant="outline"
           size="sm"
           className="ml-auto"
-          disabled={version === null || version === undefined}
-          onClick={() => version !== null && version !== undefined && void api.download(version)}
+          disabled={version == null}
+          onClick={() => version != null && void api.download(version)}
         >
           <Download />
           下载整包

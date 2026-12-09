@@ -198,15 +198,6 @@ export const METHOD_LABEL: Record<PayMethod, string> = { wechat: "微信支付",
 /** 后端错误码：积分不足（40001） */
 const ERR_INSUFFICIENT_CREDITS = 40001;
 
-export async function showPaymentStore() {
-  try {
-    const { openPaymentStore } = await import("@/components/payment/payment-dialog");
-    openPaymentStore();
-  } catch {
-    toast.error("无法打开积分商城，请重试");
-  }
-}
-
 /**
  * 积分不足的提示上附一个「去充值」：支付功能开启时才有。
  * 弹窗组件在使用处按需加载，避免请求层、store 在加载时就拉进整个商城界面。
@@ -215,7 +206,8 @@ registerErrorAction(ERR_INSUFFICIENT_CREDITS, () =>
   usePaymentStore.getState().store?.enabled
     ? {
         label: "去充值",
-        onClick: () => void showPaymentStore(),
+        onClick: () =>
+          void import("@/components/payment/payment-dialog").then((m) => m.openPaymentStore()),
       }
     : null,
 );

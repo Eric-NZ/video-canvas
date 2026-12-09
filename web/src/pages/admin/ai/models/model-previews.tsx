@@ -1,5 +1,4 @@
-import { useEffect, type ReactNode } from "react";
-import { useStateForScope } from "@/hooks/use-state-for-scope";
+import { useEffect, useState, type ReactNode } from "react";
 import { Eye, Star } from "lucide-react";
 
 import { listModels } from "@/api/admin/ai";
@@ -99,9 +98,9 @@ export function PickerPreview({
   hint: string;
 }) {
   // 灰色的“同类已上架的模型”：向后端要同类型在线的前 3 个，排除自己后留 2 个
-  const [others, setOthers] = useStateForScope<ModelListItem[]>([kind, modelKey], []);
+  const [others, setOthers] = useState<ModelListItem[]>([]);
   useEffect(() => {
-    if (!kind) return;
+    if (!kind) return setOthers([]);
     let cancelled = false;
     listModels({ kind, status: "online", page: 1, page_size: 3 })
       .then((page) => {
@@ -111,7 +110,7 @@ export function PickerPreview({
     return () => {
       cancelled = true;
     };
-  }, [kind, modelKey, setOthers]);
+  }, [kind, modelKey]);
   return (
     <PreviewFrame title="创作端预览 · 模型选择器">
       <div className="bg-popover rounded-xl border p-2 shadow-lg">

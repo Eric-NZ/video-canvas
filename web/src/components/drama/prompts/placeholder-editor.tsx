@@ -72,7 +72,6 @@ export function PlaceholderEditor({
   className?: string;
 }) {
   const editor = useEditor({
-    immediatelyRender: false,
     extensions: EXTENSIONS,
     content: textToDoc(value),
     shouldRerenderOnTransaction: false,

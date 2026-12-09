@@ -1,4 +1,3 @@
-import { startEffectRequest } from "@/utils/requests/start-effect-request";
 import { useCallback, useEffect, useMemo, useState } from "react";
 
 import { listModelOptions } from "@/api/admin/ai";
@@ -28,7 +27,7 @@ export function useModelCounts() {
   }, [aliveRef]);
 
   useEffect(() => {
-    return startEffectRequest(reload);
+    void reload();
   }, [reload]);
 
   const counts = useMemo(() => {

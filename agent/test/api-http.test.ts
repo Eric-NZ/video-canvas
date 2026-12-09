@@ -1,8 +1,5 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { EventView, HistoryView, RunView, SessionView } from "../src/api/views.ts";
-import type { ApprovalView, WatchBatchView } from "../src/engine/engine.ts";
-import type { AgentModel, UndoResult } from "../src/platform-client.ts";
 import { codec } from "./engine-helpers.ts";
 import { withHttp } from "./http-helpers.ts";
 
@@ -27,19 +24,19 @@ test("认证：没有或错误的服务令牌 401；没有用户 401；不认识
 
 test("成功的响应是 Go 的标准信封 {code:0, msg:'success', data}；没有数据时没有 data 字段；发起运行是 202", () =>
   withHttp({ turns: [{ text: "好" }] }, async (h, e) => {
-    const m = await h.call<AgentModel[]>("GET", "/agent/models");
+    const m = await h.call("GET", "/agent/models");
     assert.deepEqual([m.status, m.body.code, m.body.msg], [200, 0, "success"]);
     assert.equal(m.body.data[0].key, "claude");
-    const created = await h.call<SessionView>("POST", "/canvas/" + enc("7") + "/agent/sessions", {
+    const created = await h.call("POST", "/canvas/" + enc("7") + "/agent/sessions", {
       title: "角色",
     });
     assert.equal(created.status, 200);
     const sid = created.body.data.id;
-    const listed = await h.call<SessionView[]>("GET", "/canvas/" + enc("7") + "/agent/sessions");
+    const listed = await h.call("GET", "/canvas/" + enc("7") + "/agent/sessions");
     assert.ok(listed.body.data.some((s: { id: string }) => s.id === sid));
-    const renamed = await h.call<SessionView>("PATCH", "/agent/sessions/" + sid, { title: "新名" });
+    const renamed = await h.call("PATCH", "/agent/sessions/" + sid, { title: "新名" });
     assert.equal(renamed.body.data.title, "新名");
-    const started = await h.call<RunView>("POST", "/agent/sessions/" + enc(e.sessionId) + "/runs", {
+    const started = await h.call("POST", "/agent/sessions/" + enc(e.sessionId) + "/runs", {
       message: "拆分镜",
     });
     assert.deepEqual(
@@ -47,15 +44,12 @@ test("成功的响应是 Go 的标准信封 {code:0, msg:'success', data}；没�
       [202, 0, "queued"],
     );
     await e.engine.idle();
-    const events = await h.call<EventView[]>(
+    const events = await h.call(
       "GET",
       "/agent/sessions/" + enc(e.sessionId) + "/events?after=0&limit=3",
     );
     assert.equal(events.body.data.length, 3);
-    const hist = await h.call<HistoryView>(
-      "GET",
-      "/agent/sessions/" + enc(e.sessionId) + "/history",
-    );
+    const hist = await h.call("GET", "/agent/sessions/" + enc(e.sessionId) + "/history");
     assert.equal(typeof hist.body.data.has_more, "boolean");
     const del = await h.call("DELETE", "/agent/sessions/" + sid);
     assert.deepEqual(del.body, { code: 0, msg: "success" });
@@ -74,19 +68,15 @@ test("运行的控制：取消、继续、插话、撤销、审批决定都走�
       await e.engine.idle();
       const [approval] = e.store.listApprovals(run.id);
       const rid = enc(run.id);
-      const decided = await h.call<ApprovalView>(
-        "POST",
-        "/agent/approvals/" + enc(approval.id) + "/decision",
-        {
-          decision: "approve",
-        },
-      );
+      const decided = await h.call("POST", "/agent/approvals/" + enc(approval.id) + "/decision", {
+        decision: "approve",
+      });
       assert.deepEqual(
         [decided.status, decided.body.data.status, decided.body.data.id],
         [200, "executed", enc(approval.id)],
       );
       await e.engine.idle();
-      const undone = await h.call<UndoResult>("POST", "/agent/runs/" + rid + "/undo");
+      const undone = await h.call("POST", "/agent/runs/" + rid + "/undo");
       assert.equal(undone.body.data.revision, 5);
       const gone = await h.call("POST", "/agent/runs/" + rid + "/cancel");
       assert.deepEqual([gone.status, gone.body.code], [409, 60003], "已结束的运行不能取消");
@@ -281,7 +271,7 @@ test("评价的接口：PUT 记下并返回服务端记的，DELETE 取消；校
 
 test("发起运行和插话的请求体里的 attachments 不会被校验白名单丢掉", () =>
   withHttp({ turns: [{ text: "好" }] }, async (h, e) => {
-    const started = await h.call<RunView>("POST", "/agent/sessions/" + enc(e.sessionId) + "/runs", {
+    const started = await h.call("POST", "/agent/sessions/" + enc(e.sessionId) + "/runs", {
       message: "看图",
       attachments: [{ asset_id: "11" }],
     });
@@ -362,15 +352,12 @@ test("等待条：GET 给出进行中的批（任务、标题、进度），不�
     async (h, e) => {
       await waiting(h, e);
       const sid = enc(e.sessionId);
-      const got = await h.call<{ items: WatchBatchView[] }>(
-        "GET",
-        `/agent/sessions/${sid}/watches`,
-      );
+      const got = await h.call("GET", `/agent/sessions/${sid}/watches`);
       assert.deepEqual([got.status, got.body.code], [200, 0]);
       const [b] = got.body.data.items;
       assert.deepEqual([b.state, b.total, b.settled], ["waiting", 2, 0]);
       assert.deepEqual(
-        b.tasks.map((task) => [task.task_id, task.node_id, task.label, task.status]),
+        b.tasks.map((t: any) => [t.task_id, t.node_id, t.label, t.status]),
         [
           ["101", "n1", "镜头 1", "pending"],
           ["102", "n2", "镜头 2", "pending"],
@@ -386,28 +373,19 @@ test("等待条：GET 给出进行中的批（任务、标题、进度），不�
       });
       assert.deepEqual([otherCancel.status, otherCancel.body.code], [404, 60011]);
       assert.equal(
-        (await h.call<{ items: WatchBatchView[] }>("GET", `/agent/sessions/${sid}/watches`)).body
-          .data.items.length,
+        (await h.call("GET", `/agent/sessions/${sid}/watches`)).body.data.items.length,
         1,
         "别人取消不了",
       );
 
-      const canceled = await h.call<{ items: WatchBatchView[] }>(
-        "POST",
-        `/agent/sessions/${sid}/watches/cancel`,
-      );
+      const canceled = await h.call("POST", `/agent/sessions/${sid}/watches/cancel`);
       assert.deepEqual(
-        [canceled.status, canceled.body.data.items.map((batch) => batch.state)],
+        [canceled.status, canceled.body.data.items.map((x: any) => x.state)],
         [200, ["canceled"]],
       );
+      assert.deepEqual((await h.call("GET", `/agent/sessions/${sid}/watches`)).body.data.items, []);
       assert.deepEqual(
-        (await h.call<{ items: WatchBatchView[] }>("GET", `/agent/sessions/${sid}/watches`)).body
-          .data.items,
-        [],
-      );
-      assert.deepEqual(
-        (await h.call<{ items: WatchBatchView[] }>("POST", `/agent/sessions/${sid}/watches/cancel`))
-          .body.data.items,
+        (await h.call("POST", `/agent/sessions/${sid}/watches/cancel`)).body.data.items,
         [],
         "再点一次什么都没有",
       );
@@ -439,10 +417,7 @@ test("门铃（Go → Agent）：只认服务令牌，不要用户头；认识�
 
       const ok = await bell({ task_id: "101", run_id: run.id, status: "succeeded" });
       assert.deepEqual([ok.status, ok.body.code, ok.body.data], [200, 0, { accepted: true }]);
-      const state = await h.call<{ items: WatchBatchView[] }>(
-        "GET",
-        `/agent/sessions/${enc(e.sessionId)}/watches`,
-      );
+      const state = await h.call("GET", `/agent/sessions/${enc(e.sessionId)}/watches`);
       assert.equal(state.body.data.items[0].settled, 1);
 
       const unknownTask = await bell({ task_id: "555", run_id: run.id, status: "succeeded" });
@@ -535,7 +510,7 @@ test("提问的决定：answers 逐题回答原样转给平台解析；格式不
       });
       assert.equal(ok.status, 200);
       await e.engine.idle();
-      const [resolved] = e.go.approvalResolves();
+      const resolved = e.go.seen.find((s) => s.path.endsWith("/approvals/resolve"))!;
       assert.deepEqual(resolved.body.decision.answers, answers);
       assert.equal(resolved.body.decision.answer, "a?：甲；b?：乙、丙");
     },

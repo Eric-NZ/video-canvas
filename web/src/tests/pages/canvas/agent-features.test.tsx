@@ -1,4 +1,3 @@
-import type { useAgentAttachments as useAgentAttachmentsType } from "@/hooks/use-agent-attachments";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import type { TiptapEditorHTMLElement } from "@tiptap/core";
 import type { act as ReactAct, createElement as CreateElement } from "react";
@@ -112,7 +111,7 @@ describe("AgentComposer：画布能力开关", () => {
   let container: HTMLDivElement;
   let root: Root;
   let AgentComposer: typeof AgentComposerType;
-  let useAgentAttachments: typeof useAgentAttachmentsType;
+  let useAgentAttachments: typeof import("@/hooks/use-agent-attachments").useAgentAttachments;
 
   const models = [{ key: "m1", name: "助手模型", vision: true }] as AgentModelDto[];
 

@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, mock, spyOn, test } from "bun:test";
 import { useEffect } from "react";
 
 import { installDom, type DomEnv } from "@/tests/helpers/dom";
@@ -13,43 +13,43 @@ import { trackPendingSave } from "@/utils/canvas/pending-save";
 let reads = 0;
 let boardSrc: string | null = null;
 let extraNodes: CanvasGraphDto["nodes"] = [];
-function makeCanvasResponse() {
-  reads += 1;
-  return {
-    payload_json: {
-      nodes: [
-        ...extraNodes,
-        {
-          id: "b1",
-          type: "canvas",
-          data: {
-            kind: "image",
-            src: boardSrc,
-            assetId: boardSrc ? "31" : undefined,
-            status: boardSrc ? "done" : "running",
-            drama: { episodes: [1], board: { segmentId: "s1", sourceHash: "h1" } },
+// bun 的 mock.module 对整个测试进程生效：带上真模块的其他导出，只换 getCanvas，别的测试文件不受影响
+const realCanvasApi = { ...(await import("@/api/canvas")) };
+mock.module("@/api/canvas", () => ({
+  ...realCanvasApi,
+  getCanvas: async () => {
+    reads += 1;
+    return {
+      graph: {
+        nodes: [
+          ...extraNodes,
+          {
+            id: "b1",
+            type: "canvas",
+            data: {
+              kind: "image",
+              src: boardSrc,
+              assetId: boardSrc ? "31" : undefined,
+              status: boardSrc ? "done" : "running",
+              drama: { episodes: [1], board: { segmentId: "s1", sourceHash: "h1" } },
+            },
           },
-        },
-      ],
-      edges: [],
-    },
-  };
-}
+        ],
+        edges: [],
+      },
+    };
+  },
+}));
 
 let dom: DomEnv;
 let useDramaAssets: typeof HookType;
 let publishCanvasPatch: typeof PublishType;
-let canvasRequest: ReturnType<typeof spyOn<typeof service, "get">>;
 beforeAll(async () => {
   dom = await installDom();
-  canvasRequest = spyOn(service, "get").mockImplementation(async () => makeCanvasResponse());
   useDramaAssets = (await import("@/hooks/use-drama-assets")).useDramaAssets;
   publishCanvasPatch = (await import("@/utils/agent/patch-bus")).publishCanvasPatch;
 });
-afterAll(() => {
-  canvasRequest.mockRestore();
-  dom.restore();
-});
+afterAll(() => dom.restore());
 
 test("片场刷新音色可用性失败时，持续标记已知失效的引用直到重新查询成功", async () => {
   const post = spyOn(service, "post");

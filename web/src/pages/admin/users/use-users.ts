@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useStateForScope } from "@/hooks/use-state-for-scope";
 import { useSearchParams } from "react-router";
 
 import { getUser, listUsers } from "@/api/admin/users";
@@ -48,11 +47,8 @@ export function useUsers() {
   const [overallTotal, setOverallTotal] = useState<number | null>(null);
   const [state, setState] = useState<ListState>("loading");
   const [loadedPage, setLoadedPage] = useState<number | null>(null);
+  const [refreshing, setRefreshing] = useState(false);
   const [version, setVersion] = useState(0);
-  const [refreshing, setRefreshing] = useStateForScope(
-    [q, status, role, page, pageSize, version],
-    true,
-  );
   const seq = useRef(0);
   /** 弹窗里 ↑↓ 走出当前页后翻页：记下目标页与方向，列表回来时自动打开新页的首条（下一个）或末条（上一个） */
   const pendingStep = useRef<{ dir: 1 | -1; page: number } | null>(null);
@@ -83,6 +79,7 @@ export function useUsers() {
 
   useEffect(() => {
     const mine = ++seq.current;
+    setRefreshing(true);
     listUsers({
       q: q.trim() || undefined,
       status: status === "all" ? undefined : status,
@@ -111,10 +108,7 @@ export function useUsers() {
       .finally(() => {
         if (mine === seq.current) setRefreshing(false);
       });
-    return () => {
-      seq.current += 1;
-    };
-  }, [q, status, role, page, pageSize, version, filtering, setRefreshing]);
+  }, [q, status, role, page, pageSize, version, filtering]);
 
   /** 有筛选时「筛出 N / 总数 人」需要总数：没见过无筛选的总数就单独问一次 */
   useEffect(() => {

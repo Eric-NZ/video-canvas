@@ -8,7 +8,6 @@ import type { CanvasGraphAdapter } from "@/components/canvas-editor/graph-adapte
 import type { FlowNode } from "@/types";
 import { usePersonalGraphAdapter } from "@/hooks/use-personal-graph-adapter";
 import { useCreatePersonalCanvas } from "@/hooks/use-create-personal-canvas";
-import { useAgentSettings } from "@/store/agent-settings";
 import { installDom } from "@/tests/helpers/dom";
 import { waitPendingSave } from "@/utils/canvas/pending-save";
 import { ApiError } from "@/utils/requests/request";
@@ -17,8 +16,6 @@ import service from "@/utils/requests/service";
 test("个人画布裁剪视口外节点，平移后可渲染原先在视口外的节点", async () => {
   const dom = await installDom();
   const get = spyOn(service, "get").mockResolvedValue([]);
-  const { pet, patchPet } = useAgentSettings.getState();
-  patchPet({ mode: "hidden" });
   const { Flow } = await import("@/pages/canvas/flow");
   const canvas: CanvasDetailDto = {
     id: "personal-culling",
@@ -73,7 +70,6 @@ test("个人画布裁剪视口外节点，平移后可渲染原先在视口外�
   } finally {
     await view.unmount();
     get.mockRestore();
-    patchPet(pet);
     dom.restore();
   }
 }, 15_000);

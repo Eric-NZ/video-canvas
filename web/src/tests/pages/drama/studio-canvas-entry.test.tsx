@@ -1,4 +1,3 @@
-import type { DramaWorkspaceContext as DramaWorkspaceContextType } from "@/pages/drama/workspace/context";
 import { afterAll, beforeAll, describe, expect, mock, test } from "bun:test";
 import { useEffect } from "react";
 
@@ -52,7 +51,7 @@ mock.module("@/pages/drama/workspace/assets-overlay", () => ({ CanvasTools: () =
 
 let dom: DomEnv;
 let StudioView: typeof StudioViewType;
-let Context: typeof DramaWorkspaceContextType;
+let Context: typeof import("@/pages/drama/workspace/context").DramaWorkspaceContext;
 beforeAll(async () => {
   dom = await installStaticMotionDom();
   dom.win.matchMedia = (() => ({

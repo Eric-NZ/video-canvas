@@ -129,16 +129,15 @@ test("发起运行带文档附件：message.user 只记名字大小，模型这�
       },
     ]);
     assert.ok(!JSON.stringify(ev).includes("第一场"), "事件里不存正文");
-    const msgs = e.go.modelRequests[0].body.messages;
+    const msgs = e.go.modelRequests[0].body.messages as Array<{ role: string; content: any }>;
     const content = msgs.find((m) => m.role === "user")!.content;
     const text =
       typeof content === "string"
         ? content
         : content
-            ?.filter((part) => part.type === "text")
-            .map((part) => part.text)
+            .filter((p: any) => p.type === "text")
+            .map((p: any) => p.text)
             .join("\n");
-    assert.ok(typeof text === "string");
     assert.match(text, /<附件文件 名称="_剧本原文\.txt" asset="7">\n第一场 雨夜\n<\/附件文件>/);
     assert.equal(e.run(e.store.listRunsByStatus(["succeeded"])[0].id).status, "succeeded");
   }));

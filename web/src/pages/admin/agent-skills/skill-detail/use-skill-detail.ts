@@ -1,4 +1,3 @@
-import { startEffectRequest } from "@/utils/requests/start-effect-request";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 
@@ -91,7 +90,7 @@ export function useSkillDetail(name: string, onDeleted: () => void) {
 
   // 换技能时页面按 name 重挂，这里只管首次加载
   useEffect(() => {
-    return startEffectRequest(reload);
+    void reload();
   }, [reload]);
 
   /** 用接口返回的技能视图替换当前视图，版本列表保留 */

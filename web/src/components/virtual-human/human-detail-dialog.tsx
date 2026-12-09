@@ -20,7 +20,6 @@ import type {
   VirtualHumanDto,
   VirtualHumanImageDto,
   VirtualHumanRefDto,
-  FilingChannelOption,
 } from "@/api/virtual-human/type";
 import { AssetCover } from "@/components/assets/asset-card";
 import { AssetPickerDialog } from "@/components/assets/asset-picker-dialog";
@@ -42,6 +41,7 @@ import { humanOfAsset, validateHumanName } from "@/utils/virtual-human/virtual-h
 
 import { filingChannelLabel } from "./filing-channel-picker";
 import { FilingStatus } from "./filing-status";
+import type { FilingChannelOption } from "@/api/virtual-human/type";
 import { FilingBatchDialog } from "./filing-batch-dialog";
 
 /** 待确认的移除：整个真人，或其中一张图片 */

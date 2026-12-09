@@ -266,11 +266,6 @@ test("个人和协作共用工具、背景切换及小镜停靠布局", async ()
   const get = spyOn(service, "get").mockImplementation(async (url) => {
     if (url.endsWith("/collaboration")) return { role: "owner", epoch: 1, canvas: raw };
     if (url.endsWith("/events")) return { role: "owner", epoch: 1, revision: 8, events: [] };
-    if (url.endsWith("/drama-import"))
-      return {
-        drama_id: "source",
-        report: { episodes: [1], nodes: 2, relations: 1, versions: 0, gaps: [] },
-      };
     if (url.endsWith("/agent/sessions")) return [];
     if (url === "/agent/models")
       return [{ key: "test-model", name: "测试模型", vision: false, context_window: 0 }];
@@ -305,8 +300,6 @@ test("个人和协作共用工具、背景切换及小镜停靠布局", async ()
         expect(headerZone?.parentElement).toBe(accountZone?.parentElement);
         expect(headerZone?.parentElement?.getAttribute("data-slot")).toBe("canvas-workbench-top");
         expect(headerZone?.querySelector('[aria-label="画布名称"]')).not.toBeNull();
-        expect(workbench!.querySelectorAll('[aria-label="查看短剧导入摘要"]')).toHaveLength(0);
-        expect(get.mock.calls.map(([url]) => url)).not.toContain(`/canvas/${raw.id}/drama-import`);
         expect(Boolean(headerZone?.querySelector('[aria-label="导出画布"]'))).toBe(false);
         expect(Boolean(headerZone?.querySelector('[aria-label="归档画布"]'))).toBe(false);
         await dom.click(headerZone?.querySelector('[aria-label="画布菜单"]'));
@@ -648,9 +641,6 @@ test.each(["owner", "editor"] as const)(
     const dom = await installDom();
     const { MemoryRouter, Routes, Route } = await import("react-router");
     const { default: CollaborationPage } = await import("@/pages/canvas/collaboration");
-    const { useAgentSettings } = await import("@/store/agent-settings");
-    const { pet } = useAgentSettings.getState();
-    useAgentSettings.setState({ pet: { ...pet, mode: "hidden" } });
     const get = spyOn(service, "get").mockImplementation(async (url) => {
       if (url.endsWith("/events")) return { role, epoch: 1, revision: 8, events: [] };
       if (!url.endsWith("/collaboration")) return { items: [] };
@@ -698,7 +688,6 @@ test.each(["owner", "editor"] as const)(
       await view.unmount();
       await new Promise<void>((resolve) => dom.win.requestAnimationFrame(() => resolve()));
       get.mockRestore();
-      useAgentSettings.setState({ pet });
       dom.restore();
     }
   },
@@ -708,9 +697,6 @@ test("编辑成员的协作工具栏提供与个人画布一致的创作及素�
   const dom = await installDom();
   const { MemoryRouter, Routes, Route } = await import("react-router");
   const { default: CollaborationPage } = await import("@/pages/canvas/collaboration");
-  const { useAgentSettings } = await import("@/store/agent-settings");
-  const { pet } = useAgentSettings.getState();
-  useAgentSettings.setState({ pet: { ...pet, mode: "hidden" } });
   const get = spyOn(service, "get").mockImplementation(async (url) => {
     if (url.endsWith("/mentions")) return { items: [] };
     if (url.endsWith("/events")) return { role: "editor", epoch: 1, revision: 8, events: [] };
@@ -781,7 +767,6 @@ test("编辑成员的协作工具栏提供与个人画布一致的创作及素�
     click.mockRestore();
     undo.mockRestore();
     get.mockRestore();
-    useAgentSettings.setState({ pet });
     dom.restore();
   }
 });

@@ -353,22 +353,17 @@ var mediaParamKeys = []string{"images", "videos", "audios"}
 // 找不到（选中版缺失或没记 activeOutputId）时保留最后一版，因为 outputs 旧的在前、最后一版最新。
 // 没有产物返回 nil。
 func keptOutput(data map[string]any) map[string]any {
-	if data["outputSelection"] == "none" {
-		return nil
-	}
+	outputs, _ := data["outputs"].([]any)
 	var last map[string]any
-	for _, key := range []string{"importedOutputs", "outputs"} {
-		outputs, _ := data[key].([]any)
-		for _, output := range outputs {
-			value, ok := output.(map[string]any)
-			if !ok {
-				continue
-			}
-			if active, ok := data["activeOutputId"].(string); ok && value["id"] == active {
-				return value
-			}
-			last = value
+	for _, o := range outputs {
+		m, ok := o.(map[string]any)
+		if !ok {
+			continue
 		}
+		if active, ok := data["activeOutputId"].(string); ok && m["id"] == active {
+			return m
+		}
+		last = m
 	}
 	return last
 }

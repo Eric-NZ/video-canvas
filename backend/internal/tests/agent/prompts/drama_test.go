@@ -42,21 +42,3 @@ func TestSystem_TeachesCharacterCards(t *testing.T) {
 		t.Error("人物不再用普通图片节点代替角色卡")
 	}
 }
-
-func TestSystem_TeachesIndependentDramaImports(t *testing.T) {
-	base := prompts.System("all")
-	for _, word := range []string{"独立项目", "importedOutputs", "未采用", "followNodeId", "固定版本片段不随节点切换"} {
-		if !strings.Contains(base, word) {
-			t.Errorf("提示词应说明短剧导入的续作语义，缺少 %q", word)
-		}
-	}
-	if !strings.Contains(base, "只合成可见叠加轨") {
-		t.Error("提示词应说明隐藏叠加轨不参与成片合成")
-	}
-	if !strings.Contains(base, "在短剧工作室的导入预览中查看范围和缺口") {
-		t.Error("提示词应指明查看短剧导入预览的位置")
-	}
-	if !strings.Contains(base, "默认画布名称随导入范围变化，手动修改的名称会保留") {
-		t.Error("提示词应说明导入画布的默认和自定义命名规则")
-	}
-}

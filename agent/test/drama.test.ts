@@ -1,7 +1,5 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { RunView, SessionView } from "../src/api/views.ts";
-import type { ApprovalView } from "../src/engine/engine.ts";
 import { codec } from "./engine-helpers.ts";
 import { withHttp } from "./http-helpers.ts";
 import type { ToolDecl } from "../src/platform-client.ts";
@@ -17,21 +15,19 @@ test("短剧模式：普通画布不能创建，会话不落库；短剧画布�
     const denied = await h.call("POST", `/canvas/${enc("7")}/agent/sessions`, { mode: "drama" });
     assert.deepEqual([denied.status, denied.body.code], [400, 10001]);
     assert.equal(e.store.countSessions("1", "7"), 1);
-    const created = await h.call<SessionView>("POST", `/canvas/${enc("8")}/agent/sessions`, {
-      mode: "drama",
-    });
+    const created = await h.call("POST", `/canvas/${enc("8")}/agent/sessions`, { mode: "drama" });
     assert.equal(created.status, 200);
     assert.equal(created.body.data.mode, "drama");
-    const started = await h.call<RunView>("POST", `/agent/sessions/${created.body.data.id}/runs`, {
+    const started = await h.call("POST", `/agent/sessions/${created.body.data.id}/runs`, {
       message: "读短剧",
     });
     assert.equal(started.status, 202);
     assert.equal(started.body.data.mode, "drama");
     await e.engine.idle();
     const checked = e.go.seen.filter(
-      (r) => r.path.endsWith("/canvases/check") && r.body?.canvas_id === "8",
+      (r) => r.path.endsWith("/canvases/check") && r.body.canvas_id === "8",
     );
-    assert.ok(checked.every((r) => r.body?.mode === "drama"));
+    assert.ok(checked.every((r) => r.body.mode === "drama"));
   }));
 
 test("运行切换到 drama 仍检查画布，拒绝时不创建运行也不更改会话模式", () =>
@@ -93,13 +89,9 @@ for (const name of [
             e.go.seen.some((r) => r.path.includes(`/tools/${name}`)),
             false,
           );
-          const decided = await h.call<ApprovalView>(
-            "POST",
-            `/agent/approvals/${enc(approval.id)}/decision`,
-            {
-              decision,
-            },
-          );
+          const decided = await h.call("POST", `/agent/approvals/${enc(approval.id)}/decision`, {
+            decision,
+          });
           assert.equal(decided.status, 200);
           assert.equal(decided.body.data.status, decision === "approve" ? "executed" : "rejected");
           await e.engine.idle();

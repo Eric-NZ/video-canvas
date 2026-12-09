@@ -1,5 +1,3 @@
-import type { dramaLayoutInput } from "@/utils/drama/layout";
-import type { GraphChange } from "@/utils/canvas/graph-changes";
 import service from "@/utils/requests/service";
 import type { RequestExtraConfig } from "@/utils/requests/service";
 import type {
@@ -226,11 +224,11 @@ export const importCanvas = (
 /** 计算当前短剧布局，编辑器收到后整批套用并沿用原有保存与撤销。 */
 export function previewDramaLayout(
   id: string,
-  nodes: ReturnType<typeof dramaLayoutInput>,
+  nodes: ReturnType<typeof import("@/utils/drama/layout").dramaLayoutInput>,
   only?: string[],
 ) {
-  return service.post<{ changes: GraphChange[] | null }>(`/canvas/${id}/drama-layout`, {
-    nodes,
-    only,
-  });
+  return service.post<{ changes: import("@/utils/canvas/graph-changes").GraphChange[] | null }>(
+    `/canvas/${id}/drama-layout`,
+    { nodes, only },
+  );
 }

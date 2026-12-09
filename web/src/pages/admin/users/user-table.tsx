@@ -1,5 +1,4 @@
 import { Ban, CircleCheck, Diff, Gauge, Loader2, RotateCw, SearchX } from "lucide-react";
-import { useStateForScope } from "@/hooks/use-state-for-scope";
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 
@@ -54,12 +53,15 @@ const WIDE_ONLY = "max-md:hidden";
 
 /** 等 delay 秒还没结束才返回 true：缓存命中等很快返回的场景不该闪一下骨架 */
 function useDelayedFlag(active: boolean, delay: number) {
-  const [shown, setShown] = useStateForScope([active, delay], false);
+  const [shown, setShown] = useState(false);
   useEffect(() => {
-    if (!active) return;
+    if (!active) {
+      setShown(false);
+      return;
+    }
     const timer = setTimeout(() => setShown(true), delay * 1000);
     return () => clearTimeout(timer);
-  }, [active, delay, setShown]);
+  }, [active, delay]);
   return shown;
 }
 

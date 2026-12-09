@@ -31,8 +31,9 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { ProjectCreditUsagePill } from "@/components/project-credit-usage";
 import { UserAvatar } from "@/components/user-avatar";
 import { cn } from "@/lib/utils";
+import { openPaymentStore } from "@/components/payment/payment-dialog";
 import { useCreditsStore } from "@/store/credits";
-import { showPaymentStore, useHasPendingOrder, usePaymentEnabled } from "@/store/payment";
+import { useHasPendingOrder, usePaymentEnabled } from "@/store/payment";
 import { useMeStore } from "@/store/me";
 import { useWsStore, type ConnectionState } from "@/store/ws";
 import { canEnterAdmin } from "@/utils/admin/role";
@@ -136,7 +137,7 @@ export function CreditsMenu({ personal = false }: { personal?: boolean }) {
       <ChromeButton
         aria-label={`${label}，点击进入积分商城${connectionLabel}`}
         className={buttonClass}
-        onClick={() => void showPaymentStore()}
+        onClick={() => openPaymentStore()}
       >
         <CreditsFace showPendingDot={hasPending} personal={personal} />
       </ChromeButton>

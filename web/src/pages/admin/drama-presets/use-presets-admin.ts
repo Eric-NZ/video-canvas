@@ -1,4 +1,3 @@
-import { startEffectRequest } from "@/utils/requests/start-effect-request";
 import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
 
@@ -36,7 +35,7 @@ export function usePresetsAdmin(kind: DramaPresetKind) {
   }, [aliveRef, kind]);
 
   useEffect(() => {
-    return startEffectRequest(reload);
+    void reload();
   }, [reload]);
 
   const setBusy = (id: number, busy: boolean) =>

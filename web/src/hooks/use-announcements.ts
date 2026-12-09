@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { startEffectRequest } from "@/utils/requests/start-effect-request";
 
 import { getAnnouncements } from "@/api/announcement";
 import type { AnnouncementDto } from "@/api/announcement/type";
@@ -80,7 +79,7 @@ export function useAnnouncements() {
   }, []);
 
   useEffect(() => {
-    const cancelInitial = startEffectRequest(refresh);
+    void refresh();
     const onReturn = () => {
       if (document.visibilityState !== "visible") return;
       setNow(Date.now());
@@ -90,7 +89,6 @@ export function useAnnouncements() {
     window.addEventListener("focus", onReturn);
     document.addEventListener("visibilitychange", onReturn);
     return () => {
-      cancelInitial();
       window.clearInterval(timer);
       window.removeEventListener("focus", onReturn);
       document.removeEventListener("visibilitychange", onReturn);

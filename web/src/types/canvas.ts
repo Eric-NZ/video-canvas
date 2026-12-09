@@ -1,4 +1,3 @@
-import type { ScriptDocumentBinding } from "@/utils/drama/script-document";
 import type { EditorTimeline } from "@/components/timeline-editor/types";
 import type { CanvasVersion } from "@/utils/canvas/collaboration-version";
 
@@ -78,11 +77,6 @@ export type CanvasNodeData = {
   paramAssets?: Record<string, ParamAsset>;
   /** 历次生成的产物，旧的在前；src / mediaType / assetId 是当前那一版的镜像，下游照旧读它们 */
   outputs?: NodeOutput[];
-  importedOutputs?: NodeOutput[];
-  outputSelection?: "none";
-  importedRelations?: ImportedRelation[];
-  sourcePrompt?: string;
-  promptVariants?: Record<string, string>;
   /** 当前选中的 outputs[].id */
   activeOutputId?: string;
   /** 这个节点是从哪个节点扩图出来的（原图节点 id）。两者之间的连线只表示来源，不当参考图，参考图只有合成图 */
@@ -103,27 +97,6 @@ export type CanvasNodeData = {
   drama?: NodeDrama;
   /** 上次自动分组的组 ID，用于尊重手动解组。 */
   dramaLayoutGroup?: string;
-};
-
-export type ImportedRelationEndpoint = {
-  originalId?: string;
-  nodeId?: string;
-  label?: string;
-  handle?: string;
-};
-
-export type ImportedRelation = {
-  originalEdgeId?: string;
-  source?: ImportedRelationEndpoint;
-  target?: ImportedRelationEndpoint;
-  reason:
-    | "outside_scope"
-    | "incompatible_or_cycle"
-    | "prompt_outside_scope"
-    | "reference_outside_scope"
-    | "legacy";
-  field?: string;
-  detail?: string;
 };
 
 /** 角色卡节点上的一份素材引用（补充图、音频音色）：只存素材 id 和地址，不复制文件 */
@@ -173,7 +146,6 @@ export type NodeCharacter = {
   voicePrompt?: string;
   /** 生成声音选的音频模型 key；缺省或已下架时取音频模型清单的第一个。记在节点上，节点卸载、刷新后都还在 */
   voiceModel?: string;
-  episodeUsage?: { available: number[]; selected: number[]; source: number[] | null };
 };
 
 /**
@@ -182,7 +154,7 @@ export type NodeCharacter = {
  */
 export type NodeDrama = {
   /** 绑定短剧里的原始文稿。 */
-  scriptDocument?: ScriptDocumentBinding;
+  scriptDocument?: import("@/utils/drama/script-document").ScriptDocumentBinding;
   /** 片场视频绑定的片段及其乐观锁版本，用于切换采用。 */
   video?: { segmentId: string; revision: number };
   /** 资产类型；文本 / 图片 / 视频 / 音频这类普通节点可以没有 */

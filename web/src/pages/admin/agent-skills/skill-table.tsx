@@ -1,6 +1,5 @@
 import { Lightbulb } from "lucide-react";
-import { useStateForScope } from "@/hooks/use-state-for-scope";
-import { useEffect, type KeyboardEvent, type MouseEvent } from "react";
+import { useEffect, useState, type KeyboardEvent, type MouseEvent } from "react";
 
 import type { SkillItem } from "@/api/admin/agent-skill/type.d";
 import { EmptyState, EmptyStateTitle } from "@/components/admin-ui/empty-state";
@@ -21,12 +20,15 @@ import { formatDateTime, formatRelative, scopeTags, versionBadge } from "@/utils
 
 /** loading 持续超过 delay 毫秒才返回 true：缓存命中很快返回时不闪灰块 */
 function useDelayedFlag(flag: boolean, delay: number) {
-  const [shown, setShown] = useStateForScope([flag, delay], false);
+  const [shown, setShown] = useState(false);
   useEffect(() => {
-    if (!flag) return;
+    if (!flag) {
+      setShown(false);
+      return;
+    }
     const timer = setTimeout(() => setShown(true), delay);
     return () => clearTimeout(timer);
-  }, [flag, delay, setShown]);
+  }, [flag, delay]);
   return shown;
 }
 

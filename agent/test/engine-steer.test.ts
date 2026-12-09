@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { AgentError } from "../src/engine/errors.ts";
+import { AgentError } from "../src/engine/errors.ts";
 import { withEngine, type Env } from "./engine-helpers.ts";
 
 /**

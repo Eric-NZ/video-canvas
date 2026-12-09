@@ -49,7 +49,7 @@ test("上一轮已结束、还在收尾（命名）时用户发下一条：旧�
 
       assert.equal(e.run(run1.id).status, "succeeded");
       const reqs = e.go.modelRequests.filter((r) =>
-        r.body.messages.some((message) => JSON.stringify(message).includes("接着来")),
+        r.body.messages?.some?.((m: any) => JSON.stringify(m).includes("接着来")),
       );
       assert.equal(reqs.length, 2, "第二轮发了两次模型请求");
       for (const r of reqs) {

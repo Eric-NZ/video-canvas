@@ -1,4 +1,3 @@
-import { startEffectRequest } from "@/utils/requests/start-effect-request";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { useAliveRef, type LoadStatus } from "../../use-admin";
@@ -42,7 +41,7 @@ export function usePolled<T>(fetcher: (silent: boolean) => Promise<T>, intervalM
   );
 
   useEffect(() => {
-    return startEffectRequest(() => void load(false));
+    void load(false);
   }, [load]);
   useVisibleInterval(() => void load(true), intervalMs);
 

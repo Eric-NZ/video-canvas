@@ -1,4 +1,3 @@
-import { startEffectRequest } from "@/utils/requests/start-effect-request";
 import { useAdminConfigChanged } from "@/hooks/use-admin-config-changed";
 import { useCallback, useEffect, useState } from "react";
 
@@ -34,7 +33,7 @@ function useSettings<T>(fetcher: () => Promise<T>) {
   }, [aliveRef, fetcher]);
 
   useEffect(() => {
-    return startEffectRequest(reload);
+    void reload();
   }, [reload]);
 
   return { data, status, reload, setData };

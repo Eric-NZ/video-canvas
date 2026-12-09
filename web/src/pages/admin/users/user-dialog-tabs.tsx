@@ -1,4 +1,3 @@
-import { useStateForScope } from "@/hooks/use-state-for-scope";
 import {
   Activity,
   BadgeCheck,
@@ -353,13 +352,14 @@ function OverviewTab({
   detail: UserDetail | null;
   onGotoCredits: () => void;
 }) {
+  const [lastIp, setLastIp] = useState<string | null>(null);
   const id = detail?.id;
-  const [lastIp, setLastIp] = useStateForScope<string | null>([id], null);
 
   /** 最近一次成功登录的 IP：详情接口不带，取登录记录里最新一条登录成功的 */
   useEffect(() => {
     if (id === undefined) return;
     let alive = true;
+    setLastIp(null);
     listUserLogins(id, { result: "all", limit: 10 })
       .then((page) => {
         if (!alive) return;
@@ -370,7 +370,7 @@ function OverviewTab({
     return () => {
       alive = false;
     };
-  }, [id, setLastIp]);
+  }, [id]);
 
   if (!detail) {
     return (
