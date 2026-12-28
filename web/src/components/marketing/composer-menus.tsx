@@ -1,6 +1,6 @@
 import { useTranslation } from "react-i18next";
 import i18n from "i18next";
-import type { ComponentType, ReactNode } from "react";
+import { useState, type ComponentType, type ReactNode } from "react";
 import { motion } from "motion/react";
 import { Check, ChevronDown, Copy, Globe, Lightbulb, Package } from "lucide-react";
 
@@ -46,13 +46,18 @@ export const PLATFORM_ICON: Record<MarketingPlatform, ComponentType<{ className?
   generic: Globe,
 };
 
-/** 带弹层的工具条按钮：trigger 是按钮内容，弹层向上或向下展开 */
+/**
+ * 带弹层的工具条按钮：trigger 是按钮内容，弹层向上或向下展开。
+ * closeOnPick 为 true 时把关闭弹层的函数交给弹层内容（单选菜单选完即收起）；
+ * 多选菜单、参数面板不传，弹层保持打开方便连续操作。
+ */
 function BarPopover({
   label,
   ariaLabel,
   className,
   width,
   side,
+  closeOnPick,
   children,
 }: {
   label: ReactNode;
@@ -60,10 +65,13 @@ function BarPopover({
   className?: string;
   width: string;
   side: "top" | "bottom";
-  children: ReactNode;
+  closeOnPick?: boolean;
+  children: (close: () => void) => ReactNode;
 }) {
+  const [open, setOpen] = useState(false);
+  const close = () => setOpen(false);
   return (
-    <Popover>
+    <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger
         render={<motion.button type="button" whileTap={TAP} />}
         aria-label={ariaLabel}
@@ -78,7 +86,7 @@ function BarPopover({
         sideOffset={6}
         className={cn("max-h-[min(70vh,34rem)] gap-1 overflow-y-auto p-1.5", width)}
       >
-        {children}
+        {children(closeOnPick ? close : () => undefined)}
       </PopoverContent>
     </Popover>
   );
@@ -185,6 +193,7 @@ export function PlatformMenu({
       className="text-beam font-medium"
       width="w-80"
       side={side}
+      closeOnPick
       label={
         <>
           <Icon />
@@ -192,29 +201,37 @@ export function PlatformMenu({
         </>
       }
     >
-      {platforms.map((platform) => {
-        const RowIcon = PLATFORM_ICON[platform.key];
-        return (
-          <MenuRow key={platform.key} onClick={() => onPick(platform)}>
-            <RowIcon className="size-4 shrink-0" />
-            <span className="grid min-w-0 gap-0.5">
-              <span className="text-[13.5px] font-medium">{platform.name}</span>
-              <span className="text-muted-foreground text-xs leading-snug">
-                {[
-                  platform.aspectRatio,
-                  platform.language === "en"
-                    ? t("marketingPage.englishNarration")
-                    : t("marketingPage.chineseNarration"),
-                  platform.style,
-                ]
-                  .filter(Boolean)
-                  .join(" · ")}
+      {(close) =>
+        platforms.map((platform) => {
+          const RowIcon = PLATFORM_ICON[platform.key];
+          return (
+            <MenuRow
+              key={platform.key}
+              onClick={() => {
+                onPick(platform);
+                close();
+              }}
+            >
+              <RowIcon className="size-4 shrink-0" />
+              <span className="grid min-w-0 gap-0.5">
+                <span className="text-[13.5px] font-medium">{platform.name}</span>
+                <span className="text-muted-foreground text-xs leading-snug">
+                  {[
+                    platform.aspectRatio,
+                    platform.language === "en"
+                      ? t("marketingPage.englishNarration")
+                      : t("marketingPage.chineseNarration"),
+                    platform.style,
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")}
+                </span>
               </span>
-            </span>
-            {platform.key === value && <Check className="ml-auto size-4 shrink-0" />}
-          </MenuRow>
-        );
-      })}
+              {platform.key === value && <Check className="ml-auto size-4 shrink-0" />}
+            </MenuRow>
+          );
+        })
+      }
     </BarPopover>
   );
 }
@@ -261,76 +278,82 @@ export function AngleMenu({
         </>
       }
     >
-      {hasRef && (
-        <div className="grid gap-2 px-1 pb-1.5">
-          <div className="flex items-start gap-2.5 px-1.5 pt-1">
-            <span className="bg-foreground/80 text-background mt-0.5 grid size-4 shrink-0 place-items-center rounded-[5px]">
-              <Check className="size-3" />
-            </span>
-            <span className="grid gap-0.5">
-              <span className="text-[13.5px] font-medium">{t("marketingPage.followOne")}</span>
-              <span className="text-muted-foreground text-xs leading-snug">
-                {t("marketingPage.followDescription")}
-              </span>
-            </span>
-          </div>
-          <div className="px-1.5">
-            <FieldLabel>{t("marketingPage.adaptCount")}</FieldLabel>
-            <SegRow
-              label={t("marketingPage.adaptCount")}
-              value={draft.adaptCount}
-              onChange={onAdaptCount}
-              options={Array.from({ length: MAX_ADAPT + 1 }, (_, n) => ({
-                value: n,
-                label: String(n),
-              }))}
-            />
-          </div>
-        </div>
-      )}
-      {showAngles && (
+      {() => (
         <>
-          <MenuRow active={auto} onClick={onAuto}>
-            <span className="grid gap-0.5">
-              <span className="text-[13.5px] font-medium">{t("marketingPage.auto")}</span>
-              <span className="text-muted-foreground text-xs leading-snug">
-                {hasRef ? t("marketingPage.pickAdaptAngles") : t("marketingPage.pickAngles")}
-              </span>
-            </span>
-          </MenuRow>
-          {auto && !hasRef && (
-            <div className="px-2.5 pb-2">
-              <SegRow
-                label={t("marketingPage.autoCount")}
-                value={draft.autoCount}
-                onChange={onAutoCount}
-                options={[1, 2, 3, 4].map((n) => ({
-                  value: n,
-                  label: t("marketingPage.countItems", { count: n }),
-                }))}
-              />
+          {hasRef && (
+            <div className="grid gap-2 px-1 pb-1.5">
+              <div className="flex items-start gap-2.5 px-1.5 pt-1">
+                <span className="bg-foreground/80 text-background mt-0.5 grid size-4 shrink-0 place-items-center rounded-[5px]">
+                  <Check className="size-3" />
+                </span>
+                <span className="grid gap-0.5">
+                  <span className="text-[13.5px] font-medium">{t("marketingPage.followOne")}</span>
+                  <span className="text-muted-foreground text-xs leading-snug">
+                    {t("marketingPage.followDescription")}
+                  </span>
+                </span>
+              </div>
+              <div className="px-1.5">
+                <FieldLabel>{t("marketingPage.adaptCount")}</FieldLabel>
+                <SegRow
+                  label={t("marketingPage.adaptCount")}
+                  value={draft.adaptCount}
+                  onChange={onAdaptCount}
+                  options={Array.from({ length: MAX_ADAPT + 1 }, (_, n) => ({
+                    value: n,
+                    label: String(n),
+                  }))}
+                />
+              </div>
             </div>
           )}
-          <div className="text-muted-foreground px-2.5 pt-1.5 text-xs">
-            {hasRef ? t("marketingPage.adaptAngles") : t("marketingPage.builtinAngles")}
-          </div>
-          {angles.map((angle) => {
-            const on = draft.angles.includes(angle.key);
-            return (
-              <MenuRow
-                key={angle.key}
-                active={on}
-                disabled={!on && full}
-                title={!on && full ? t("marketingPage.maxAngles", { max }) : undefined}
-                onClick={() => onPick(angle.key)}
-              >
+          {showAngles && (
+            <>
+              <MenuRow active={auto} onClick={onAuto}>
                 <span className="grid gap-0.5">
-                  <span className="text-[13.5px] font-medium">{angle.name}</span>
-                  <span className="text-muted-foreground text-xs leading-snug">{angle.desc}</span>
+                  <span className="text-[13.5px] font-medium">{t("marketingPage.auto")}</span>
+                  <span className="text-muted-foreground text-xs leading-snug">
+                    {hasRef ? t("marketingPage.pickAdaptAngles") : t("marketingPage.pickAngles")}
+                  </span>
                 </span>
               </MenuRow>
-            );
-          })}
+              {auto && !hasRef && (
+                <div className="px-2.5 pb-2">
+                  <SegRow
+                    label={t("marketingPage.autoCount")}
+                    value={draft.autoCount}
+                    onChange={onAutoCount}
+                    options={[1, 2, 3, 4].map((n) => ({
+                      value: n,
+                      label: t("marketingPage.countItems", { count: n }),
+                    }))}
+                  />
+                </div>
+              )}
+              <div className="text-muted-foreground px-2.5 pt-1.5 text-xs">
+                {hasRef ? t("marketingPage.adaptAngles") : t("marketingPage.builtinAngles")}
+              </div>
+              {angles.map((angle) => {
+                const on = draft.angles.includes(angle.key);
+                return (
+                  <MenuRow
+                    key={angle.key}
+                    active={on}
+                    disabled={!on && full}
+                    title={!on && full ? t("marketingPage.maxAngles", { max }) : undefined}
+                    onClick={() => onPick(angle.key)}
+                  >
+                    <span className="grid gap-0.5">
+                      <span className="text-[13.5px] font-medium">{angle.name}</span>
+                      <span className="text-muted-foreground text-xs leading-snug">
+                        {angle.desc}
+                      </span>
+                    </span>
+                  </MenuRow>
+                );
+              })}
+            </>
+          )}
         </>
       )}
     </BarPopover>
@@ -380,97 +403,99 @@ export function ParamsMenu({
       side={side}
       label={<span className="truncate">{paramsLabel(draft)}</span>}
     >
-      <div className="grid gap-4 p-2.5">
-        {ratios.length > 0 && (
+      {() => (
+        <div className="grid gap-4 p-2.5">
+          {ratios.length > 0 && (
+            <div>
+              <FieldLabel>{t("marketingPage.aspectRatio")}</FieldLabel>
+              <div
+                role="radiogroup"
+                aria-label={t("marketingPage.aspectRatio")}
+                className="flex flex-wrap gap-1.5"
+              >
+                {ratios.map((ratio) => (
+                  <button
+                    key={ratio}
+                    type="button"
+                    role="radio"
+                    aria-checked={draft.aspectRatio === ratio}
+                    onClick={() => onChange({ aspectRatio: ratio })}
+                    className={cn(
+                      "ring-chrome-border focus-visible:ring-ring/50 inline-flex h-9 items-center gap-1.5 rounded-full px-3 text-[13px] tabular-nums outline-none ring-1 transition-colors duration-120 focus-visible:ring-2",
+                      draft.aspectRatio === ratio
+                        ? "bg-chrome-hover text-foreground font-medium"
+                        : "text-muted-foreground hover:bg-chrome-hover",
+                    )}
+                  >
+                    <RatioIcon ratio={ratio} className="h-4 w-auto" />
+                    {ratio}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+          {resolutions.length > 0 && (
+            <div>
+              <FieldLabel>{t("marketingPage.resolution")}</FieldLabel>
+              <SegRow
+                label={t("marketingPage.resolution")}
+                value={draft.resolution}
+                onChange={(value) => onChange({ resolution: value })}
+                options={resolutions.map((item) => ({ value: item, label: item.toUpperCase() }))}
+              />
+            </div>
+          )}
+          {durations.length > 0 && (
+            <div>
+              <FieldLabel>{t("marketingPage.duration")}</FieldLabel>
+              <SegRow
+                label={t("marketingPage.duration")}
+                value={draft.duration}
+                onChange={(value) => onChange({ duration: value })}
+                options={durations.map((item) => ({ value: item, label: `${item}s` }))}
+              />
+            </div>
+          )}
           <div>
-            <FieldLabel>{t("marketingPage.aspectRatio")}</FieldLabel>
-            <div
-              role="radiogroup"
-              aria-label={t("marketingPage.aspectRatio")}
-              className="flex flex-wrap gap-1.5"
-            >
-              {ratios.map((ratio) => (
-                <button
-                  key={ratio}
-                  type="button"
-                  role="radio"
-                  aria-checked={draft.aspectRatio === ratio}
-                  onClick={() => onChange({ aspectRatio: ratio })}
-                  className={cn(
-                    "ring-chrome-border focus-visible:ring-ring/50 inline-flex h-9 items-center gap-1.5 rounded-full px-3 text-[13px] tabular-nums outline-none ring-1 transition-colors duration-120 focus-visible:ring-2",
-                    draft.aspectRatio === ratio
-                      ? "bg-chrome-hover text-foreground font-medium"
-                      : "text-muted-foreground hover:bg-chrome-hover",
-                  )}
+            <FieldLabel>{t("marketingPage.narrationLanguage")}</FieldLabel>
+            <SegRow
+              label={t("marketingPage.narrationLanguage")}
+              value={draft.language}
+              onChange={(value) => onChange({ language: value })}
+              options={languages}
+            />
+          </div>
+          <div>
+            <FieldLabel>{t("marketingPage.textModel")}</FieldLabel>
+            <div className="grid gap-0.5">
+              <MenuRow active={draft.textModel === ""} onClick={() => onChange({ textModel: "" })}>
+                <span className="text-[13px]">{t("marketingPage.autoSelect")}</span>
+              </MenuRow>
+              {textModels.map((item) => (
+                <MenuRow
+                  key={item.key}
+                  active={draft.textModel === item.key}
+                  onClick={() => onChange({ textModel: item.key })}
                 >
-                  <RatioIcon ratio={ratio} className="h-4 w-auto" />
-                  {ratio}
-                </button>
+                  <span className="grid gap-0.5">
+                    <span className="text-[13px]">{item.label}</span>
+                    <span className="text-muted-foreground text-xs">
+                      {item.capabilities.video
+                        ? t("marketingPage.visionAndVideo")
+                        : t("marketingPage.visionOnly")}
+                    </span>
+                  </span>
+                </MenuRow>
               ))}
+              {textModels.length === 0 && (
+                <div className="text-muted-foreground px-2.5 py-2 text-xs">
+                  {textLoading ? t("marketingPage.loading") : t("marketingPage.noVisionTextModel")}
+                </div>
+              )}
             </div>
           </div>
-        )}
-        {resolutions.length > 0 && (
-          <div>
-            <FieldLabel>{t("marketingPage.resolution")}</FieldLabel>
-            <SegRow
-              label={t("marketingPage.resolution")}
-              value={draft.resolution}
-              onChange={(value) => onChange({ resolution: value })}
-              options={resolutions.map((item) => ({ value: item, label: item.toUpperCase() }))}
-            />
-          </div>
-        )}
-        {durations.length > 0 && (
-          <div>
-            <FieldLabel>{t("marketingPage.duration")}</FieldLabel>
-            <SegRow
-              label={t("marketingPage.duration")}
-              value={draft.duration}
-              onChange={(value) => onChange({ duration: value })}
-              options={durations.map((item) => ({ value: item, label: `${item}s` }))}
-            />
-          </div>
-        )}
-        <div>
-          <FieldLabel>{t("marketingPage.narrationLanguage")}</FieldLabel>
-          <SegRow
-            label={t("marketingPage.narrationLanguage")}
-            value={draft.language}
-            onChange={(value) => onChange({ language: value })}
-            options={languages}
-          />
         </div>
-        <div>
-          <FieldLabel>{t("marketingPage.textModel")}</FieldLabel>
-          <div className="grid gap-0.5">
-            <MenuRow active={draft.textModel === ""} onClick={() => onChange({ textModel: "" })}>
-              <span className="text-[13px]">{t("marketingPage.autoSelect")}</span>
-            </MenuRow>
-            {textModels.map((item) => (
-              <MenuRow
-                key={item.key}
-                active={draft.textModel === item.key}
-                onClick={() => onChange({ textModel: item.key })}
-              >
-                <span className="grid gap-0.5">
-                  <span className="text-[13px]">{item.label}</span>
-                  <span className="text-muted-foreground text-xs">
-                    {item.capabilities.video
-                      ? t("marketingPage.visionAndVideo")
-                      : t("marketingPage.visionOnly")}
-                  </span>
-                </span>
-              </MenuRow>
-            ))}
-            {textModels.length === 0 && (
-              <div className="text-muted-foreground px-2.5 py-2 text-xs">
-                {textLoading ? t("marketingPage.loading") : t("marketingPage.noVisionTextModel")}
-              </div>
-            )}
-          </div>
-        </div>
-      </div>
+      )}
     </BarPopover>
   );
 }
