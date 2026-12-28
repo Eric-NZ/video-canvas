@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"slices"
 	"strings"
 
 	"video-canvas/internal/provider"
@@ -16,6 +17,14 @@ import (
 const maxImageJSONBytes = 64 << 20
 const maxInlineImageBytes = 12 << 20
 const maxInlineImages = 10
+
+// maxImageFieldBytes 是交给插件的单个响应字段编码后的上限。上游可能在图片之外附带大块数据，插件用不到，
+// 也放不进沙箱 1MB 的入参；按大小而不是字段名判断，上游以后再加别的大字段也能兼容。
+const maxImageFieldBytes = 64 << 10
+
+// imageDataKeys 是不论大小都不交给插件、不进追踪和日志的响应字段：base64 图片由宿主解码保存；
+// encrypted_edit_state 是 OpenAI 供多轮改图续接的加密状态（随出图尺寸可达数 MB），和图片同等对待。
+var imageDataKeys = []string{"b64_json", "encrypted_edit_state"}
 
 type inlineImage struct {
 	item map[string]any
@@ -46,6 +55,7 @@ func (o *operation) imageJSONResponse(resp *http.Response) (hookResponse, error)
 		image.item["asset_index"] = index
 	}
 	scrubImageData(body)
+	dropOversizedFields(body)
 	sanitized, err := json.Marshal(body)
 	if err != nil {
 		return hookResponse{}, terminalErr("", "处理图片响应失败", nil)
@@ -110,7 +120,7 @@ func extractInlineImages(body map[string]any) ([]inlineImage, error) {
 			continue
 		}
 		delete(item, "asset_index")
-		if url, _ := item["url"].(string); strings.HasPrefix(strings.ToLower(url), "http://") || strings.HasPrefix(strings.ToLower(url), "https://") {
+		if isImageURL(item["url"]) {
 			continue
 		}
 		encoded, ok := item["b64_json"].(string)
@@ -133,11 +143,19 @@ func extractInlineImages(body map[string]any) ([]inlineImage, error) {
 	return images, nil
 }
 
+// isImageURL 判断图片项的 url 是不是 http(s) 地址：是就用这个地址，不取同一项的 b64_json。
+func isImageURL(value any) bool {
+	url, _ := value.(string)
+	url = strings.ToLower(url)
+	return strings.HasPrefix(url, "http://") || strings.HasPrefix(url, "https://")
+}
+
+// scrubImageData 递归删掉 imageDataKeys 里的字段。
 func scrubImageData(value any) {
 	switch v := value.(type) {
 	case map[string]any:
 		for key, child := range v {
-			if key == "b64_json" {
+			if slices.Contains(imageDataKeys, key) {
 				delete(v, key)
 			} else {
 				scrubImageData(child)
@@ -150,13 +168,48 @@ func scrubImageData(value any) {
 	}
 }
 
+// dropOversizedFields 删掉顶层、error 和 data[] 成员里过大的字段：图片已经取出，不能因为附带数据太大连图一起拒收。
+// 插件要用的字段再大也保留，仍放不进入参的由调用方整单拒绝：
+//   - error 的 code / type / message 决定错误分类，丢了就认不出审核拦截和余额不足（后者要告警）；
+//   - 图片的 http(s) 地址是这张图唯一的引用（见 isImageURL），丢了会少一张图而任务仍是成功。
+func dropOversizedFields(body map[string]any) {
+	dropOversized(body, "data", "error")
+	if failure, ok := body["error"].(map[string]any); ok {
+		dropOversized(failure, "code", "type", "message")
+	}
+	list, _ := body["data"].([]any)
+	for _, value := range list {
+		item, ok := value.(map[string]any)
+		if !ok {
+			continue
+		}
+		if isImageURL(item["url"]) {
+			dropOversized(item, "url")
+		} else {
+			dropOversized(item)
+		}
+	}
+}
+
+// dropOversized 删掉对象里编码后超过 maxImageFieldBytes 的字段，keep 列出的除外。
+func dropOversized(object map[string]any, keep ...string) {
+	for key, value := range object {
+		if slices.Contains(keep, key) {
+			continue
+		}
+		if raw, err := json.Marshal(value); err == nil && len(raw) > maxImageFieldBytes {
+			delete(object, key)
+		}
+	}
+}
+
 // 非 2xx 的错误体也不得把内联图片送入日志或插件。
 func scrubImageError(raw []byte) []byte {
 	var body any
 	if json.Unmarshal(raw, &body) != nil {
 		// 纯文本、HTML 原样保留，classifyError 和默认规则要靠正文识别余额不足等；
 		// 超过读取上限被截断的 JSON 解析不了，可能夹带图片数据，整段丢弃
-		if bytes.Contains(raw, []byte("b64_json")) {
+		if slices.ContainsFunc(imageDataKeys, func(key string) bool { return bytes.Contains(raw, []byte(key)) }) {
 			return nil
 		}
 		return raw
