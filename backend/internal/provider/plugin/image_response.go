@@ -18,9 +18,13 @@ const maxImageJSONBytes = 64 << 20
 const maxInlineImageBytes = 12 << 20
 const maxInlineImages = 10
 
-// maxImageFieldBytes 是交给插件的单个响应字段编码后的上限。上游会在图片之外附带大块数据（如 OpenAI 的
-// encrypted_edit_state，随出图尺寸可达数 MB），插件用不到，也放不进沙箱 1MB 的入参。
+// maxImageFieldBytes 是交给插件的单个响应字段编码后的上限。上游可能在图片之外附带大块数据，插件用不到，
+// 也放不进沙箱 1MB 的入参；按大小而不是字段名判断，上游以后再加别的大字段也能兼容。
 const maxImageFieldBytes = 64 << 10
+
+// imageDataKeys 是不论大小都不交给插件、不进追踪和日志的响应字段：base64 图片由宿主解码保存；
+// encrypted_edit_state 是 OpenAI 供多轮改图续接的加密状态（随出图尺寸可达数 MB），和图片同等对待。
+var imageDataKeys = []string{"b64_json", "encrypted_edit_state"}
 
 type inlineImage struct {
 	item map[string]any
@@ -146,11 +150,12 @@ func isImageURL(value any) bool {
 	return strings.HasPrefix(url, "http://") || strings.HasPrefix(url, "https://")
 }
 
+// scrubImageData 递归删掉 imageDataKeys 里的字段。
 func scrubImageData(value any) {
 	switch v := value.(type) {
 	case map[string]any:
 		for key, child := range v {
-			if key == "b64_json" {
+			if slices.Contains(imageDataKeys, key) {
 				delete(v, key)
 			} else {
 				scrubImageData(child)
@@ -204,7 +209,7 @@ func scrubImageError(raw []byte) []byte {
 	if json.Unmarshal(raw, &body) != nil {
 		// 纯文本、HTML 原样保留，classifyError 和默认规则要靠正文识别余额不足等；
 		// 超过读取上限被截断的 JSON 解析不了，可能夹带图片数据，整段丢弃
-		if bytes.Contains(raw, []byte("b64_json")) {
+		if slices.ContainsFunc(imageDataKeys, func(key string) bool { return bytes.Contains(raw, []byte(key)) }) {
 			return nil
 		}
 		return raw

@@ -648,11 +648,12 @@ func TestOpenAIImageDoesNotTrustUpstreamAssetIndex(t *testing.T) {
 	}
 }
 
+// 图片数据不得进入插件和跟踪，成功与失败响应都一样；encrypted_edit_state 能续接改图，和图片同等对待，再小也要去掉。
 func TestOpenAIImageTraceOmitsBase64(t *testing.T) {
 	encoded := base64.StdEncoding.EncodeToString([]byte("\x89PNG\r\n\x1a\nsecret-image-data"))
 	for _, status := range []int{200, 400} {
 		t.Run(fmt.Sprint(status), func(t *testing.T) {
-			srv, _ := openaiimageServer(t, status, `{"data":[{"b64_json":"`+encoded+`"}],"error":{"message":"bad"}}`)
+			srv, _ := openaiimageServer(t, status, `{"data":[{"b64_json":"`+encoded+`","encrypted_edit_state":"secret-edit-state"}],"error":{"message":"bad"}}`)
 			env := newOpenAIImageEnv(t)
 			ctx, trace := provider.WithTrace(context.Background())
 			_, _ = env.exec.Submit(ctx, env.snapshot(srv.URL, "gpt-image-1"), provider.SubmitInput{Task: provider.TaskRef{ID: 2, UserID: 9}, Input: map[string]any{"prompt": "p"}})
@@ -660,8 +661,10 @@ func TestOpenAIImageTraceOmitsBase64(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if strings.Contains(string(raw), encoded) || strings.Contains(string(raw), "b64_json") {
-				t.Fatalf("跟踪中出现图片数据：%s", raw)
+			for _, leaked := range []string{encoded, "b64_json", "secret-edit-state", "encrypted_edit_state"} {
+				if strings.Contains(string(raw), leaked) {
+					t.Fatalf("跟踪中出现图片数据 %q：%s", leaked, raw)
+				}
 			}
 		})
 	}
@@ -923,16 +926,20 @@ func TestOpenAIImagePlainTextErrorKeepsText(t *testing.T) {
 
 // 超过读取上限被截断的错误正文可能夹带图片数据，不得进入插件和跟踪。
 func TestOpenAIImageTruncatedErrorOmitsBase64(t *testing.T) {
-	srv, _ := openaiimageServer(t, 400, `{"data":[{"b64_json":"`+strings.Repeat("A", 6<<20)+`"}]}`)
-	env := newOpenAIImageEnv(t)
-	ctx, trace := provider.WithTrace(context.Background())
-	_, _ = env.exec.Submit(ctx, env.snapshot(srv.URL, "gpt-image-1"), provider.SubmitInput{Task: provider.TaskRef{ID: 2, UserID: 9}, Input: map[string]any{"prompt": "p"}})
-	raw, err := json.Marshal(trace.Steps())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if strings.Contains(string(raw), "b64_json") || strings.Contains(string(raw), strings.Repeat("A", 1024)) {
-		t.Fatalf("跟踪中出现图片数据：%d 字节", len(raw))
+	for _, field := range []string{"b64_json", "encrypted_edit_state"} {
+		t.Run(field, func(t *testing.T) {
+			srv, _ := openaiimageServer(t, 400, `{"data":[{"`+field+`":"`+strings.Repeat("A", 6<<20)+`"}]}`)
+			env := newOpenAIImageEnv(t)
+			ctx, trace := provider.WithTrace(context.Background())
+			_, _ = env.exec.Submit(ctx, env.snapshot(srv.URL, "gpt-image-1"), provider.SubmitInput{Task: provider.TaskRef{ID: 2, UserID: 9}, Input: map[string]any{"prompt": "p"}})
+			raw, err := json.Marshal(trace.Steps())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if strings.Contains(string(raw), field) || strings.Contains(string(raw), strings.Repeat("A", 1024)) {
+				t.Fatalf("跟踪中出现图片数据：%d 字节", len(raw))
+			}
+		})
 	}
 }
 
