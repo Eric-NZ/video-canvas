@@ -433,8 +433,10 @@ func TestOpenAIImageDalle3RejectsEdit(t *testing.T) {
 	}
 }
 
-// 200 但没有可用图片时返回明确错误；200 带 error 对象按错误分类。
+// 200 但没有可用图片时返回明确错误；200 带 error 对象按错误分类，附加信息再大也不能丢掉分类要用的字段
+// （分类丢了用户看不到原因，余额不足也不会告警）。
 func TestOpenAIImageBadResponses(t *testing.T) {
+	long := strings.Repeat("a", 70<<10)
 	cases := []struct {
 		name, body, contains string
 		class                provider.ErrorClass
@@ -446,6 +448,11 @@ func TestOpenAIImageBadResponses(t *testing.T) {
 		{"200 带审核错误", `{"error":{"message":"Your request was rejected by the safety system.","type":"image_generation_user_error","code":"moderation_blocked"}}`, "safety system", provider.ClassModeration},
 		{"200 带额度错误", `{"error":{"message":"You exceeded your current quota","type":"insufficient_quota","code":"insufficient_quota"}}`, "quota", provider.ClassProviderBalance},
 		{"200 带其它错误", `{"error":{"message":"boom","type":"server_error","code":null}}`, "boom", provider.ClassTerminal},
+		{"审核错误带大段附加信息", `{"error":{"message":"blocked","code":"moderation_blocked","details":"` + long + `"}}`, "blocked", provider.ClassModeration},
+		{"额度错误带大段附加信息", `{"error":{"message":"blocked","code":"insufficient_quota","details":"` + long + `"}}`, "blocked", provider.ClassProviderBalance},
+		{"附加信息放不进沙箱入参", `{"error":{"message":"blocked","type":"insufficient_quota","details":"` + strings.Repeat("a", 2<<20) + `"}}`, "blocked", provider.ClassProviderBalance},
+		{"错误文案本身很长", `{"error":{"message":"` + long + `","code":"insufficient_quota"}}`, "aaaa", provider.ClassProviderBalance},
+		{"文字形式的错误很长", `{"error":"You exceeded your current quota ` + long + `"}`, "quota", provider.ClassProviderBalance},
 	}
 	env := newOpenAIImageEnv(t)
 	for _, tc := range cases {
@@ -723,6 +730,7 @@ func TestOpenAIImageDropsOversizedFields(t *testing.T) {
 		{"多张图各带编辑状态", map[string]any{"data": []any{item("encrypted_edit_state", state(2765)), item("encrypted_edit_state", state(2765))}}},
 		{"由小字段组成的大对象", map[string]any{"data": []any{item("image_metadata", nested)}}},
 		{"顶层大字段", map[string]any{"metadata": state(1024), "data": []any{item("revised_prompt", "r")}}},
+		{"url 里是整张图的 data 地址", map[string]any{"data": []any{item("url", "data:image/png;base64,"+state(2048))}}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -756,6 +764,41 @@ func TestOpenAIImageDropsOversizedFields(t *testing.T) {
 			}
 			if !strings.Contains(string(steps), "gen-1") || !strings.Contains(string(steps), "total_tokens") {
 				t.Fatalf("其余字段应原样交给插件：%s", steps)
+			}
+		})
+	}
+}
+
+// 同一项带 http(s) 地址时宿主只用地址、不取 b64_json，所以地址再长也不能当附带数据删掉：
+// 删了这张图就没有引用，任务却仍是成功，用户会悄悄少一张图。整体放不进沙箱入参时明确失败。
+func TestOpenAIImageKeepsLongURL(t *testing.T) {
+	picture := realImage(t, "png")
+	encoded := base64.StdEncoding.EncodeToString(picture)
+	for _, tc := range []struct {
+		name  string
+		bytes int
+		fits  bool
+	}{{"超过单字段上限仍保留", 70 << 10, true}, {"放不进沙箱入参时整单失败", 600 << 10, false}} {
+		t.Run(tc.name, func(t *testing.T) {
+			long := "https://cdn.example.com/a.png?sig=" + strings.Repeat("a", tc.bytes)
+			srv, _ := openaiimageServer(t, 0, `{"data":[{"url":"`+long+`","b64_json":"`+encoded+`"},{"b64_json":"`+encoded+`"}]}`)
+			env := newOpenAIImageEnv(t)
+			sub, err := env.submit(t, srv.URL, "gpt-image-1", map[string]any{"prompt": "p", "n": float64(2)})
+			if !tc.fits {
+				if err == nil || provider.ClassOf(err) != provider.ClassTerminal || len(env.saver.bodies) != 0 {
+					t.Fatalf("应在保存前明确失败，不能少图还算成功：%v，已保存 %d", err, len(env.saver.bodies))
+				}
+				return
+			}
+			if err != nil || sub.Immediate == nil || sub.Immediate.Status != provider.StatusSucceeded {
+				t.Fatalf("生成失败：%+v %v", sub, err)
+			}
+			outs := sub.Immediate.Outputs
+			if len(outs) != 2 || outs[0].Type != provider.OutputURL || outs[0].URL != long || outs[1].Type != provider.OutputAsset {
+				t.Fatalf("两张图都应返回，第一张保留完整地址：共 %d 个产物", len(outs))
+			}
+			if len(env.saver.bodies) != 1 || !bytes.Equal(env.saver.bodies[0], picture) {
+				t.Fatalf("只应保存第二张的 base64 图片：%d", len(env.saver.bodies))
 			}
 		})
 	}

@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"slices"
 	"strings"
 
 	"video-canvas/internal/provider"
@@ -115,7 +116,7 @@ func extractInlineImages(body map[string]any) ([]inlineImage, error) {
 			continue
 		}
 		delete(item, "asset_index")
-		if url, _ := item["url"].(string); strings.HasPrefix(strings.ToLower(url), "http://") || strings.HasPrefix(strings.ToLower(url), "https://") {
+		if isImageURL(item["url"]) {
 			continue
 		}
 		encoded, ok := item["b64_json"].(string)
@@ -138,6 +139,13 @@ func extractInlineImages(body map[string]any) ([]inlineImage, error) {
 	return images, nil
 }
 
+// isImageURL 判断图片项的 url 是不是 http(s) 地址：是就用这个地址，不取同一项的 b64_json。
+func isImageURL(value any) bool {
+	url, _ := value.(string)
+	url = strings.ToLower(url)
+	return strings.HasPrefix(url, "http://") || strings.HasPrefix(url, "https://")
+}
+
 func scrubImageData(value any) {
 	switch v := value.(type) {
 	case map[string]any:
@@ -155,24 +163,37 @@ func scrubImageData(value any) {
 	}
 }
 
-// dropOversizedFields 删掉顶层和 data[] 成员里过大的字段：图片已经取出，不能因为附带数据太大连图一起拒收。
-// data 是图片列表，逐项处理，不整体删除。
+// dropOversizedFields 删掉顶层、error 和 data[] 成员里过大的字段：图片已经取出，不能因为附带数据太大连图一起拒收。
+// 插件要用的字段再大也保留，仍放不进入参的由调用方整单拒绝：
+//   - error 的 code / type / message 决定错误分类，丢了就认不出审核拦截和余额不足（后者要告警）；
+//   - 图片的 http(s) 地址是这张图唯一的引用（见 isImageURL），丢了会少一张图而任务仍是成功。
 func dropOversizedFields(body map[string]any) {
-	drop := func(object map[string]any, keep string) {
-		for key, value := range object {
-			if key == keep {
-				continue
-			}
-			if raw, err := json.Marshal(value); err == nil && len(raw) > maxImageFieldBytes {
-				delete(object, key)
-			}
-		}
+	dropOversized(body, "data", "error")
+	if failure, ok := body["error"].(map[string]any); ok {
+		dropOversized(failure, "code", "type", "message")
 	}
-	drop(body, "data")
 	list, _ := body["data"].([]any)
 	for _, value := range list {
-		if item, ok := value.(map[string]any); ok {
-			drop(item, "")
+		item, ok := value.(map[string]any)
+		if !ok {
+			continue
+		}
+		if isImageURL(item["url"]) {
+			dropOversized(item, "url")
+		} else {
+			dropOversized(item)
+		}
+	}
+}
+
+// dropOversized 删掉对象里编码后超过 maxImageFieldBytes 的字段，keep 列出的除外。
+func dropOversized(object map[string]any, keep ...string) {
+	for key, value := range object {
+		if slices.Contains(keep, key) {
+			continue
+		}
+		if raw, err := json.Marshal(value); err == nil && len(raw) > maxImageFieldBytes {
+			delete(object, key)
 		}
 	}
 }
