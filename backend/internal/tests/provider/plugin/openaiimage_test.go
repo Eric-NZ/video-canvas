@@ -108,6 +108,7 @@ type openaiimageRecorded struct {
 	JSON                            map[string]any
 	Fields                          map[string]string
 	Files                           map[string][]string
+	FileMIMEs                       map[string][]string
 }
 
 type openaiimageUpstream struct {
@@ -120,7 +121,7 @@ func (u *openaiimageUpstream) ServeHTTP(w http.ResponseWriter, r *http.Request) 
 	rec := openaiimageRecorded{Method: r.Method, Path: r.URL.Path, Auth: r.Header.Get("Authorization"), ContentType: r.Header.Get("Content-Type")}
 	if strings.HasPrefix(rec.ContentType, "multipart/") {
 		if err := r.ParseMultipartForm(1 << 20); err == nil {
-			rec.Fields, rec.Files = map[string]string{}, map[string][]string{}
+			rec.Fields, rec.Files, rec.FileMIMEs = map[string]string{}, map[string][]string{}, map[string][]string{}
 			for k, v := range r.MultipartForm.Value {
 				rec.Fields[k] = v[0]
 			}
@@ -130,6 +131,7 @@ func (u *openaiimageUpstream) ServeHTTP(w http.ResponseWriter, r *http.Request) 
 					raw, _ := io.ReadAll(f)
 					_ = f.Close()
 					rec.Files[k] = append(rec.Files[k], string(raw))
+					rec.FileMIMEs[k] = append(rec.FileMIMEs[k], fh.Header.Get("Content-Type"))
 				}
 			}
 		}
@@ -363,6 +365,39 @@ func TestOpenAIImageEditsGPT(t *testing.T) {
 	}
 	if imgs := got.Files["image[]"]; len(imgs) != 2 || imgs[0] != "PNG1" || imgs[1] != "PNG2" {
 		t.Fatalf("参考图应以 image[] 上传：%v", got.Files)
+	}
+	if mimes := got.FileMIMEs["image[]"]; len(mimes) != 2 || mimes[0] != "image/png" || mimes[1] != "image/png" {
+		t.Fatalf("参考图必须保留图片 MIME：%v", got.FileMIMEs)
+	}
+}
+
+// gpt-image-2.5 会拒绝 MIME 为 application/octet-stream 的参考图，单张与多张都必须发送图片 MIME。
+func TestOpenAIImage25EditsRequireImageMIME(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		images []uint64
+	}{{"单张参考图", []uint64{1}}, {"多张参考图", []uint64{1, 2}}} {
+		t.Run(tc.name, func(t *testing.T) {
+			srv, up := openaiimageServer(t, 0, openaiimageOK)
+			up.handler = func(w http.ResponseWriter, r *http.Request) {
+				for _, file := range r.MultipartForm.File["image[]"] {
+					if file.Header.Get("Content-Type") != "image/png" {
+						w.WriteHeader(http.StatusBadRequest)
+						_, _ = w.Write([]byte(`{"error":{"code":"invalid_value","message":"unsupported MIME type application/octet-stream"}}`))
+						return
+					}
+				}
+				_, _ = w.Write([]byte(openaiimageOK))
+			}
+			env := newOpenAIImageEnv(t)
+			sub, err := env.submit(t, srv.URL, "gpt-image-2.5", map[string]any{"prompt": "生成故事板", "images": tc.images})
+			if err != nil || sub.Immediate == nil || sub.Immediate.Status != provider.StatusSucceeded {
+				t.Fatalf("图片 MIME 正确时应成功：%+v %v", sub, err)
+			}
+			if got := up.last(); got.Path != "/v1/images/edits" || len(got.Files["image[]"]) != len(tc.images) {
+				t.Fatalf("参考图编辑请求不符：%+v", got)
+			}
+		})
 	}
 }
 
