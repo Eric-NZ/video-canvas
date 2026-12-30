@@ -58,6 +58,16 @@ test("共享封面到达隐藏各节点的占位，离屏和重入时由纹理�
     expect(drawn[0]).toBe(image);
     expect(layer.children.length).toBe(2);
     expect(placeholders.get("a")!.visible).toBe(false);
+    /** 不经过视口淘汰流程也须恢复对应占位，不能影响同图的其他节点。 */
+    const first = layer.children[0];
+    first.destroy();
+    expect(placeholders.get("a")!.visible).toBe(true);
+    expect(placeholders.get("b")!.visible).toBe(false);
+    expect(first.listenerCount("destroyed")).toBe(0);
+    covers.show(viewport, undefined);
+    expect(layer.children).toHaveLength(2);
+    expect(placeholders.get("a")!.visible).toBe(false);
+    expect(drawn).toHaveLength(1);
     covers.show({ ...viewport, x: 500 }, undefined);
     expect(placeholders.get("a")!.visible).toBe(true);
     covers.show(viewport, undefined);
