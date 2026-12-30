@@ -154,7 +154,7 @@ import { MultiSelectProvider, SelectionToolbar } from "./selection-toolbar";
 import { StoryboardEditorHost } from "./storyboard-node";
 import { TextNodeEditor, type TextNodeDraft } from "./text-node-editor";
 import { useCanvasShortcuts } from "./use-canvas-shortcuts";
-import { CANVAS_MIN_ZOOM, estimateCanvasNode } from "./viewport";
+import { CANVAS_MIN_ZOOM, estimateCanvasNode, viewportDuration } from "./viewport";
 
 /** 新节点的估算尺寸：从视口中心落节点时，让节点正中对准视口中心 */
 const NEW_NODE_SIZE = DEFAULT_NODE_SIZE;
@@ -1129,7 +1129,7 @@ const EditableCanvasEditor = memo(function EditableCanvasEditor({
     const { width, height } = flowStore.getState();
     if (width > 0 && height > 0)
       void setViewport(getViewportForBounds(item, width, height, 0.68, 1, 0.25), {
-        duration: 320,
+        duration: viewportDuration("fit"),
       });
   };
   /** 功能区的「放大」：和双击一样的效果，弹层从节点中心长出来 */
