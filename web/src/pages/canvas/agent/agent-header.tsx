@@ -3,6 +3,8 @@ import {
   Check,
   ChevronDown,
   Minus,
+  Maximize2,
+  Minimize2,
   PanelRight,
   PictureInPicture2,
   Settings,
@@ -10,6 +12,7 @@ import {
   Trash2,
 } from "lucide-react";
 
+import { useTranslation } from "react-i18next";
 import type { AgentSessionDto } from "@/api/agent/type";
 import { Logo } from "@/components/brand/logo";
 import { ChromeTooltip } from "@/components/canvas/chrome/chrome";
@@ -179,6 +182,8 @@ export function AgentHeader({
   scrolled,
   branded,
   onToggleDock,
+  expanded,
+  onExpand,
   onClose,
   closeShortcut = "⌘/",
   onDragStart,
@@ -194,6 +199,10 @@ export function AgentHeader({
   /** 显示连镜标识。 */
   branded?: boolean;
   onToggleDock: () => void;
+  /** 展开是临时阅读状态，不覆盖用户的停靠偏好。 */
+  expanded?: boolean;
+  /** 嵌入和手机布局不提供。 */
+  onExpand?: () => void;
   /** 收起；嵌在页面里的助手（短剧工作台右栏）没有「收起」，不传 */
   onClose?: () => void;
   /** 「收起」提示里的快捷键，缺省是画布的 ⌘/ */
@@ -201,6 +210,8 @@ export function AgentHeader({
   /** 在顶栏空白处按下：开始拖动；停靠和窄屏不传 */
   onDragStart?: (e: ReactPointerEvent) => void;
 }) {
+  const { t } = useTranslation("agent");
+  const expandLabel = t(expanded ? "reply.collapse" : "reply.expand");
   const dockLabel = docked ? "改为浮窗" : canDock ? "停靠到右侧" : "窗口太窄，无法停靠";
   return (
     <header
@@ -234,6 +245,19 @@ export function AgentHeader({
           <SquarePen />
         </button>
       </ChromeTooltip>
+      {onExpand && (
+        <ChromeTooltip label={expandLabel} side="bottom">
+          <button
+            type="button"
+            aria-label={expandLabel}
+            aria-pressed={expanded}
+            className={ICON_BTN}
+            onClick={onExpand}
+          >
+            {expanded ? <Minimize2 /> : <Maximize2 />}
+          </button>
+        </ChromeTooltip>
+      )}
       {canDock !== null && (
         <ChromeTooltip label={dockLabel} side="bottom">
           <button

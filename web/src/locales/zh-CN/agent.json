@@ -141,6 +141,12 @@
       "hint": "你太久没有回应，这一轮已经结束"
     }
   },
+  "reply": {
+    "expand": "展开对话",
+    "collapse": "还原对话",
+    "question": "这组镜头怎么剪更有悬念？",
+    "suggest": "聊聊剪辑节奏"
+  },
   "activity": {
     "aborted": "已中止",
     "processed": "已处理",

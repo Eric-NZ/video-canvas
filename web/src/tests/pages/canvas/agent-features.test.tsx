@@ -16,10 +16,11 @@ import type { AgentComposer as AgentComposerType } from "@/pages/canvas/agent/ag
 describe("AgentEmpty：副标题可选", () => {
   const starters = [{ icon: (() => null) as never, text: "核对价格" }];
 
-  test("画布欢迎区显示品牌标识与三个创作入口", () => {
+  test("画布欢迎区提供问答与原有创作入口", () => {
     const html = renderToStaticMarkup(<AgentEmpty onStarter={() => {}} />);
     expect(html).toContain('data-slot="logo"');
     expect(html).toContain("小镜助手");
+    expect(html).toContain("聊聊剪辑节奏");
     expect(html).toContain("剧本拆分镜");
     expect(html).toContain("人物资产清单");
     expect(html).toContain("按场景整理画布");
