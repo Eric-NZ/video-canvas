@@ -575,3 +575,133 @@ test("短剧资产列表显示最新节点标题并移除删除的素材", async
     await editor.dispose();
   }
 });
+
+test("智能画布空白左拖越过节点仅平移，Shift 框选松键不跳动，快速重框保留命中", async () => {
+  const editor = await mountEditor("personal");
+  const { dom, view } = editor;
+  const pane = view.container.querySelector(".react-flow__pane")!;
+  const card = view.container.querySelector(".react-flow__node")!;
+  Object.assign(pane, { setPointerCapture() {}, releasePointerCapture() {} });
+  const mouse = (target: EventTarget, type: string, x: number, y: number) =>
+    dom.act(() => {
+      const event = new dom.win.MouseEvent(type, {
+        bubbles: true,
+        cancelable: true,
+        view: dom.win,
+        clientX: x,
+        clientY: y,
+        buttons: type.endsWith("up") ? 0 : 1,
+      });
+      target.dispatchEvent(
+        Object.assign(event, { pointerId: 1, pointerType: "mouse", isPrimary: true }),
+      );
+    });
+  const key = (type: string, key: string) =>
+    dom.act(() => {
+      window.dispatchEvent(
+        new dom.win.KeyboardEvent(type, {
+          key,
+          code: key === "Shift" ? "ShiftLeft" : key,
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+    });
+  const selected = () =>
+    editor
+      .getFlow()
+      .nodes.filter((n) => n.selected)
+      .map((n) => n.id);
+  const tool = () => view.container.querySelector("[data-tool]")?.getAttribute("data-tool");
+  try {
+    await editor.change(
+      ["dragged", "media"].map((id) => ({
+        id,
+        type: "dimensions" as const,
+        dimensions: { width: 100, height: 90 },
+      })),
+    );
+    /** jsdom 缺少 ResizeObserver，补齐端口测量标志，避免 React Flow 强制把未测量节点计入选区。 */
+    for (const node of editor.getFlow().nodeLookup.values())
+      node.internals.handleBounds = { source: [], target: [] };
+    /** 避免零尺寸视口误触发靠边自动平移。 */
+    Object.assign(editor.getFlow().domNode!, {
+      getBoundingClientRect: () => new dom.win.DOMRect(0, 0, 520, 320),
+    });
+    const initial = editor.getFlow().transform;
+    const { hostRenders, mediaCommits } = editor.snapshot();
+    await mouse(pane, "pointerdown", 180, 150);
+    await mouse(pane, "mousedown", 180, 150);
+    await mouse(card, "pointermove", 220, 180);
+    await mouse(card, "mousemove", 220, 180);
+    await mouse(card, "pointerup", 220, 180);
+    await mouse(window, "mouseup", 220, 180);
+    const moved = editor.getFlow().transform;
+    expect(moved).toEqual([initial[0] + 40, initial[1] + 30, initial[2]]);
+    expect(editor.getFlow().nodeLookup.get("dragged")?.position).toEqual({ x: 0, y: 0 });
+    expect(editor.snapshot().hostRenders).toBe(hostRenders);
+    expect(editor.snapshot().mediaCommits).toBe(mediaCommits);
+    expect(selected()).toEqual([]);
+    for (const shortcut of ["Shift", "v"]) {
+      await key("keydown", shortcut);
+      expect(tool()).toBe("select");
+      await mouse(pane, "pointerdown", 165, 150);
+      await mouse(pane, "mousedown", 165, 150);
+      await mouse(pane, "pointermove", 100, 75);
+      await key("keyup", shortcut);
+      expect(tool()).toBe("select");
+      await mouse(pane, "pointerup", 100, 75);
+      await mouse(window, "mouseup", 100, 75);
+      expect(selected()).toEqual(["dragged"]);
+      expect(editor.getFlow().transform).toEqual(moved);
+      expect(tool()).toBe(shortcut === "Shift" ? "smart" : "select");
+    }
+    await key("keydown", "Escape");
+    expect(selected()).toEqual([]);
+    expect(tool()).toBe("select");
+    await key("keydown", "Escape");
+    expect(tool()).toBe("smart");
+  } finally {
+    await editor.dispose();
+  }
+});
+
+test("连线选中时 Esc 先取消选中，第二次返回智能，输入和弹窗内不接管工具键", async () => {
+  const editor = await mountEditor("personal");
+  const { dom, view } = editor;
+  const tool = () => view.container.querySelector("[data-tool]")?.getAttribute("data-tool");
+  const key = (target: EventTarget, key: string) =>
+    dom.act(() => {
+      target.dispatchEvent(
+        new dom.win.KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }),
+      );
+    });
+  try {
+    const dialog = dom.win.document.createElement("div");
+    dialog.setAttribute("role", "dialog");
+    const input = dom.win.document.createElement("textarea");
+    dom.win.document.body.append(input, dialog);
+    await key(input, "v");
+    await key(dialog, "h");
+    expect(tool()).toBe("smart");
+    dialog.remove();
+    input.remove();
+    await dom.act(() => {
+      editor
+        .getFlow()
+        .onEdgesChange?.([
+          { type: "add", item: { id: "edge", source: "dragged", target: "media", selected: true } },
+        ]);
+    });
+    editor.changed.mockClear();
+    await key(window, "h");
+    await key(window, "Escape");
+    expect(editor.getFlow().edges[0]?.selected).toBe(false);
+    expect(tool()).toBe("pan");
+    await key(window, "Escape");
+    expect(tool()).toBe("smart");
+    expect(editor.changed).not.toHaveBeenCalled();
+  } finally {
+    await editor.dispose();
+  }
+});
