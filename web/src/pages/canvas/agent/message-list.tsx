@@ -233,7 +233,13 @@ export function MessageList({
           })}
           {/* popLayout：状态行退场时不再占位，上面的底栏直接接在它的位置，内容高度不会先多后少 */}
           <AnimatePresence mode="popLayout">
-            {ctl.statusLine && <StatusLine key={ctl.statusLine.runId} line={ctl.statusLine} />}
+            {ctl.statusLine && !(ctl.canvasMode && ctl.pending && ctl.statusLine.waiting) && (
+              <StatusLine
+                key={ctl.statusLine.runId}
+                line={ctl.statusLine}
+                compact={ctl.canvasMode}
+              />
+            )}
           </AnimatePresence>
           {preview}
         </div>

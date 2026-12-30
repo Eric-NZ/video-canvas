@@ -111,6 +111,28 @@
       "verb": "提交"
     }
   },
+  "compose": {
+    "steer": "补充本轮",
+    "revise": "发修改意见",
+    "answer": "提交回答",
+    "hold": "留到下轮",
+    "send": "发送",
+    "stop": "停止本轮",
+    "reviseHint": "输入修改意见",
+    "answerHint": "输入回答",
+    "restore": "取回草稿",
+    "canRestore": "本轮结束且输入框为空时可以取回",
+    "plain": "此处仅支持 2000 字以内的纯文字",
+    "form": "请按题目要求填写或选择答案",
+    "finishDraft": "请先处理输入框中的修改意见",
+    "skip": "跳过问题",
+    "sending": "发送中…",
+    "wait": "等待状态同步",
+    "steerHint": "补充要求",
+    "context": "上下文用量",
+    "placeholder": "给小镜发消息",
+    "more": "更多操作"
+  },
   "runStatus": {
     "failed": {
       "title": "运行失败",

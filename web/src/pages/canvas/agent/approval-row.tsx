@@ -1,3 +1,5 @@
+import { useTranslation } from "react-i18next";
+import { Button } from "@/components/ui/button";
 import {
   Check,
   ClipboardList,
@@ -13,6 +15,7 @@ import {
 
 import type {
   AgentApprovalDto,
+  AgentAskPayload,
   AdminSecretResult,
   AdminTestRunPayload,
   AdminTestRunResult,
@@ -26,7 +29,7 @@ import {
   resultSummary,
 } from "@/utils/admin/assistant/change-order";
 import { formatSeconds } from "@/utils/agent/activity";
-import { askAnsweredRows, askCount } from "@/utils/agent/ask";
+import { askAnsweredRows, askCount, askQuestions } from "@/utils/agent/ask";
 
 import { ApprovalCard } from "./approval-card";
 import { approvalTitle, deletePayload } from "./approval-title";
@@ -50,11 +53,38 @@ const safeResultLink = (url?: string) =>
  * 提问和回复分行，给完整题干和长回答各自留出宽度。
  */
 export function ApprovalRow({ approvalId, ctl }: { approvalId: string; ctl: AgentController }) {
+  const { t } = useTranslation("agent");
   const approval = ctl.state.approvals[approvalId];
   if (!approval) return null;
-  // 运行正停在这条审批上：完整的交互卡片（过期、运行已结束而仍待决定的单子只读，走下面的一行）
-  if (approval.status === "pending" && ctl.pending?.id === approval.id)
-    return <ApprovalCard approval={approval} ctl={ctl} />;
+  /** 单道开放题只留一处编辑，在消息里读题，在主输入框作答。 */
+  if (approval.status === "pending" && ctl.pending?.id === approval.id) {
+    if (!ctl.canvasMode || approval.kind !== "ask")
+      return <ApprovalCard approval={approval} ctl={ctl} />;
+    const questions = askQuestions(approval.payload as AgentAskPayload);
+    const single = questions.length === 1 && ["text", "number", "url"].includes(questions[0].kind);
+    return (
+      <div className="flex min-w-0 flex-col items-start gap-1">
+        {single ? (
+          <p className="w-full text-sm leading-relaxed whitespace-pre-wrap wrap-anywhere">
+            {questions[0].question}
+          </p>
+        ) : (
+          <div className="w-full min-w-0">
+            <ApprovalCard approval={approval} ctl={ctl} />
+          </div>
+        )}
+        <Button
+          size="xs"
+          variant="ghost"
+          className="text-muted-foreground"
+          disabled={ctl.sending}
+          onClick={() => void ctl.decide(approval.id, { decision: "reject" })}
+        >
+          {t("compose.skip")}
+        </Button>
+      </div>
+    );
+  }
   // 变更单执行后：原地变成结果卡（读不出内容或结果的，退回一行摘要）
   if (
     approval.kind === "admin_change" &&
