@@ -368,6 +368,7 @@ export function useAgentController({
 
   return {
     /** 展示卡片里的 ref 能去哪：后台助手跳后台页面，其余在画布里定位节点 */
+    canvasMode: mode === DEFAULT_MODE,
     scope: (admin ? "admin" : "canvas") as "admin" | "canvas",
     sessions,
     session,
