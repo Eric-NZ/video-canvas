@@ -42,6 +42,7 @@ import { AdminChangeDetail } from "./admin-change-detail";
 import { AdminSecretDetail, AdminTestRunDetail } from "./admin-approval-detail";
 import { AskForm } from "./ask-form";
 import { approvalTitle, deletePayload } from "./approval-title";
+import { GenerationSelection } from "./preview-results";
 import { MoreButton, useFold } from "./fold-list";
 
 /** 审批卡里的一个编号选项 */
@@ -429,45 +430,56 @@ function DecisionCard({ approval, ctl }: { approval: AgentApprovalDto; ctl: Agen
         />
       )}
 
-      {items > 0 && (
-        <div className="flex flex-col gap-0.5">
-          {del && del.outputs.some(Boolean) && (
-            <p className="text-destructive text-xs">
-              含 {del.outputs.filter(Boolean).length} 个产物
-            </p>
-          )}
-          <ul className="flex flex-col gap-0.5">
-            {Array.from({ length: fold.visible }, (_, i) => {
-              const label = gen ? gen.items[i].label : (del?.labels[i] ?? del?.node_ids[i]);
-              return (
-                <li key={i} className="flex items-center gap-2 py-0.5 text-xs">
-                  <Checkbox
-                    checked={picks[i]}
-                    disabled={busy}
-                    onCheckedChange={(on) =>
-                      setPicks((prev) => prev.map((v, j) => (j === i ? on === true : v)))
-                    }
-                    aria-label={`${gen ? "生成" : "删除"}「${label}」`}
-                  />
-                  <span className="min-w-0 flex-1 truncate">{label}</span>
-                  {gen && (
-                    <>
-                      <span className="text-muted-foreground shrink-0">
-                        {gen.items[i].model_name}
-                        {gen.items[i].count > 1 && ` × ${gen.items[i].count}`}
-                      </span>
-                      <span className="text-credit shrink-0 tabular-nums">
-                        ✦ {gen.items[i].price * gen.items[i].count}
-                      </span>
-                    </>
-                  )}
-                  {del?.outputs[i] && <span className="text-destructive shrink-0">含产物</span>}
-                </li>
-              );
-            })}
-          </ul>
-          <MoreButton count={fold.hidden} onClick={fold.expand} />
-        </div>
+      {gen && ctl.canvasMode ? (
+        <GenerationSelection
+          items={gen.items}
+          picks={picks}
+          disabled={busy}
+          toggle={(index) =>
+            setPicks((prev) => prev.map((value, i) => (i === index ? !value : value)))
+          }
+        />
+      ) : (
+        items > 0 && (
+          <div className="flex flex-col gap-0.5">
+            {del && del.outputs.some(Boolean) && (
+              <p className="text-destructive text-xs">
+                含 {del.outputs.filter(Boolean).length} 个产物
+              </p>
+            )}
+            <ul className="flex flex-col gap-0.5">
+              {Array.from({ length: fold.visible }, (_, i) => {
+                const label = gen ? gen.items[i].label : (del?.labels[i] ?? del?.node_ids[i]);
+                return (
+                  <li key={i} className="flex items-center gap-2 py-0.5 text-xs">
+                    <Checkbox
+                      checked={picks[i]}
+                      disabled={busy}
+                      onCheckedChange={(on) =>
+                        setPicks((prev) => prev.map((v, j) => (j === i ? on === true : v)))
+                      }
+                      aria-label={`${gen ? "生成" : "删除"}「${label}」`}
+                    />
+                    <span className="min-w-0 flex-1 truncate">{label}</span>
+                    {gen && (
+                      <>
+                        <span className="text-muted-foreground shrink-0">
+                          {gen.items[i].model_name}
+                          {gen.items[i].count > 1 && ` × ${gen.items[i].count}`}
+                        </span>
+                        <span className="text-credit shrink-0 tabular-nums">
+                          ✦ {gen.items[i].price * gen.items[i].count}
+                        </span>
+                      </>
+                    )}
+                    {del?.outputs[i] && <span className="text-destructive shrink-0">含产物</span>}
+                  </li>
+                );
+              })}
+            </ul>
+            <MoreButton count={fold.hidden} onClick={fold.expand} />
+          </div>
+        )
       )}
 
       {!secret && (

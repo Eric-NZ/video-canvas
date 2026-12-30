@@ -306,3 +306,11 @@ func TestReplyLanguage(t *testing.T) {
 		t.Fatal("default canvas prompt must retain the Chinese reply instruction")
 	}
 }
+
+func TestSystem_InteractivePreview(t *testing.T) {
+	for _, word := range []string{"shot_timing", "look_preview", "预览不写画布"} {
+		if !strings.Contains(prompts.System("all"), word) {
+			t.Errorf("缺少交互消息约定 %q", word)
+		}
+	}
+}

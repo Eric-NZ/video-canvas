@@ -36,6 +36,8 @@ import type { ContextRef } from "./context-chips";
 import type { RefNode } from "@/utils/agent/selection-refs";
 
 import type { AgentEditorHandle, NodeOption } from "./agent-editor";
+import { selectionPreview } from "@/utils/agent/media-preview";
+import { SelectionPreview } from "./media-card";
 import { AgentEmpty, type AgentEmptyCopy } from "./agent-empty";
 import { AgentLoading } from "./agent-loading";
 import { AgentHeader } from "./agent-header";
@@ -261,6 +263,10 @@ export function AgentPanel({
         ? { opacity: 0, y: 24 }
         : { opacity: 0, scale: 0.96 };
 
+  const localCard = ctl.canvasMode && !ctl.busy ? selectionPreview(selection, refNodes) : null;
+  const preview = localCard ? (
+    <SelectionPreview key={JSON.stringify(selection)} card={localCard} ctl={ctl} initial={empty} />
+  ) : null;
   const body = (
     <>
       <AgentHeader
@@ -279,7 +285,7 @@ export function AgentPanel({
       {ctl.watch && <WatchStrip summary={ctl.watch} onCancel={() => void ctl.cancelWatch()} />}
       {loading ? (
         <AgentLoading failed={ctl.openFailed} onRetry={ctl.reload} />
-      ) : empty ? (
+      ) : empty && !preview ? (
         <AgentEmpty
           copy={emptyCopy}
           branded={branded}
@@ -295,6 +301,7 @@ export function AgentPanel({
           showThinking={showThinking}
           nodes={nodes}
           refNodes={refNodes}
+          preview={preview}
           onScrolled={setScrolled}
         />
       )}

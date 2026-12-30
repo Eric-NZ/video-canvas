@@ -36,6 +36,8 @@ import type { RefNode } from "@/utils/agent/selection-refs";
 import type { NodeOption } from "./agent-editor";
 import { SelectionRefs } from "./selection-refs";
 import { ApprovalRow } from "./approval-row";
+import { GenerationResults } from "./preview-results";
+import { MediaCard } from "./media-card";
 import { InfoCard } from "./info-card";
 import { ContextChips } from "./context-chips";
 import { Markdown } from "./markdown";
@@ -92,8 +94,11 @@ export function MessageList({
   showThinking,
   nodes,
   refNodes,
+  preview,
   onScrolled,
 }: {
+  /** 本地选区预览不进入会话历史。 */
+  preview?: ReactNode;
   ctl: AgentController;
   showThinking: boolean;
   /** 画布上现有的节点：改动摘要取名字 */
@@ -230,6 +235,7 @@ export function MessageList({
           <AnimatePresence mode="popLayout">
             {ctl.statusLine && <StatusLine key={ctl.statusLine.runId} line={ctl.statusLine} />}
           </AnimatePresence>
+          {preview}
         </div>
       </div>
       {/* 顶部的加载提示悬浮在列表上，不占文档流：出现和消失都不会让内容位移 */}
@@ -371,9 +377,20 @@ function Item({
       return <Assistant item={item} showThinking={showThinking} copied={copied} />;
     case "activity":
       return <ActivityGroup item={item} />;
-    case "approval":
-      return <ApprovalRow approvalId={item.approvalId} ctl={ctl} />;
+    case "approval": {
+      const approval = ctl.state.approvals[item.approvalId];
+      return (
+        <>
+          <ApprovalRow approvalId={item.approvalId} ctl={ctl} />
+          {ctl.canvasMode && approval?.kind === "generate" && approval.status === "executed" && (
+            <GenerationResults approval={approval} ctl={ctl} />
+          )}
+        </>
+      );
+    }
     case "card":
+      if (ctl.canvasMode && item.card.kind === "summary" && item.card.preview)
+        return <MediaCard card={item.card} ctl={ctl} />;
       return <InfoCard card={item.card} scope={ctl.scope} />;
     case "status":
       return <StatusCard item={item} ctl={ctl} />;
