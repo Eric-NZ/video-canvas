@@ -164,8 +164,6 @@
     }
   },
   "reply": {
-    "expand": "展开对话",
-    "collapse": "还原对话",
     "question": "这组镜头怎么剪更有悬念？",
     "suggest": "聊聊剪辑节奏"
   },

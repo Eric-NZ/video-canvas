@@ -1123,12 +1123,6 @@
         border-radius: 17px;
         box-shadow: 0 12px 50px rgb(var(--shadow) / 0.35);
       }
-      .proto.wide #chat {
-        position: absolute;
-        inset: 0;
-        width: 100%;
-        padding-inline: max(0px, calc((100% - 720px) / 2));
-      }
       #chat {
         width: var(--w);
         min-width: 0;
@@ -1150,7 +1144,7 @@
       #grip:is(:focus-visible, :hover) {
         border-left: 3px solid hsl(var(--gold));
       }
-      :is(.wide, .floating) #grip {
+      .floating #grip {
         display: none;
       }
       .ch-top {
@@ -1508,7 +1502,6 @@
           height: clamp(580px, 77svh, 830px);
         }
         #grip,
-        [data-act="wide"],
         [data-act="float"] {
           display: none;
         }
@@ -1617,9 +1610,6 @@
       }
       #stream .result .shot {
         margin-bottom: 6px;
-      }
-      .proto.wide:has(#chat:not([hidden])) #canvas {
-        visibility: hidden;
       }
       .ch-top button:disabled {
         opacity: 0.6;
@@ -2477,7 +2467,7 @@
                   <td>手机查看与干预</td>
                   <td>网页、移动语音</td>
                   <td>选区工具栏，支持 /</td>
-                  <td>右栏、临时展开、窄屏切换</td>
+                  <td>可调宽右栏、浮窗、窄屏切换</td>
                 </tr>
                 <tr>
                   <th>结果与恢复</th>
@@ -2570,7 +2560,7 @@
                       已有流式正文、复制、评价、回到底部和未读插话补发。普通问题缺少就地改问入口
                     </td>
                     <td>一处小调整也要复制粘贴，长文阅读会挤占画布</td>
-                    <td>P0 复制正文、直接追问、临时展开</td>
+                    <td>P0 复制正文、直接追问、侧栏调宽</td>
                   </tr>
                   <tr>
                     <th>打断</th>
@@ -2790,7 +2780,7 @@
                 <span class="mark"></span><strong>小镜</strong
                 ><span class="muted small subject">雨停之后</span>
                 <div class="spacer row">
-                  <button data-act="float">浮窗</button><button data-act="wide">展开</button
+                  <button data-act="float">浮窗</button
                   ><button data-act="close" title="收起，任务继续">收起</button>
                 </div>
               </div>
@@ -3213,11 +3203,10 @@
               <p>
                 桌面首开有足够空间时停靠右侧，默认 400 px，保留 320–560 px 调宽、拖动、左右键每次 16
                 px、双击复位。保留旧用户显式浮窗选择。宽度不足时使用浮窗，移动端沿用底部面板。原型在
-                820 px 及以下切成画布和小镜两页，模拟窄屏互跳。展开覆盖工作区，正文最大行宽 720
-                px，收回恢复原位置、宽度、草稿、滚动锚点。浮窗 400 × 600 px 以内。
+                820 px 及以下切成画布和小镜两页，模拟窄屏互跳。浮窗 400 × 600 px 以内。
               </p>
               <p>
-                顶部保留会话标题、历史、新建、浮窗、展开、收起。运行中沿用切换和新建限制，不能切时解释原因。收起不终止任务，待决定时入口显示提醒。保留现有桌宠偏好，不在每条回复重复头像。
+                顶部保留会话标题、历史、新建、浮窗切换、设置、收起。运行中沿用切换和新建限制，不能切时解释原因。收起不终止任务，待决定时入口显示提醒。保留现有桌宠偏好，不在每条回复重复头像。
               </p>
               <p>
                 主区用户消息靠右，正文左对齐，字号 15 px、行高
@@ -3235,7 +3224,7 @@
                 颜色沿用连镜中性色和暖金色焦点，费用以文字标明，错误含原因及动作。按钮有可读名称与可见焦点，触控热区目标
                 44 px。状态变更使用礼貌播报，错误即时播报，避免每个 token 都读一遍。Enter
                 执行明示文字动作，Shift+Enter 换行，中文组词阶段和候选菜单优先。Esc
-                先关菜单或退出展开，空草稿且无待决定时才允许停止本轮。高风险操作只接受聚焦在对应按钮上的显式激活。
+                先关菜单，空草稿且无待决定时才允许停止本轮。高风险操作只接受聚焦在对应按钮上的显式激活。
               </p>
               <h3>6.3　问答、编辑与重试</h3>
               <p>
@@ -3288,7 +3277,7 @@
               <p>
                 2.
                 <b>第二阶段</b
-                >　交付右栏临时展开、选区入口、过程折叠、按批查看与定位、部分失败恢复和撤销说明。覆盖侧栏
+                >　交付右栏调宽、选区入口、过程折叠、按批查看与定位、部分失败恢复和撤销说明。覆盖侧栏
                 320 / 400 / 560 px、移动 390
                 px，深浅色、减少动效和纯键盘。向上阅读时新消息不拉回底部，重连不重复出现旧审批或重复提交。
               </p>
@@ -3490,7 +3479,7 @@
               </p>
               <p>
                 <b>问答</b
-                >　用户可直接说“第二镜长一点”“换暖灯”“只要第二张，改成夜景”。试改后的卡片就地更新，保留上一句用户输入。想了解理由时再展开，不重复一份控件数据的文字说明。无匹配时提示可尝试的操作，不假装模型已理解。需要大段写作、精细剪辑、跨场景比较时仍提供展开和完整工作区入口。
+                >　用户可直接说“第二镜长一点”“换暖灯”“只要第二张，改成夜景”。试改后的卡片就地更新，保留上一句用户输入。想了解理由时再展开，不重复一份控件数据的文字说明。无匹配时提示可尝试的操作，不假装模型已理解。需要大段写作、精细剪辑、跨场景比较时可调宽侧栏或打开对应工作区。
               </p>
               <p>
                 <b>视觉节制</b
@@ -3545,7 +3534,7 @@
           <ol class="steps">
             <li>日常聊天和边聊边改画布都要改善。</li>
             <li>一个自然对话入口，明确要求才动手，付费生成和删除先确认。</li>
-            <li>右侧可调宽，长回复可临时展开，保留浮窗入口。</li>
+            <li>右侧可调宽，保留浮窗入口，取消全屏对话。</li>
             <li>等生成确认时从输入框发修改意见，发送成功旧方案失效，等新报价再确认。</li>
             <li>执行时默认补充当前任务。“留到下轮”保存草稿，由用户主动发送。</li>
             <li>聊天消息本身可以操作，尽量减少解释文字。</li>
@@ -3805,7 +3794,7 @@
           result: false,
         };
         byAct("refer").hidden = byAct("all").hidden = false;
-        work.classList.remove("wide", "floating");
+        work.classList.remove("floating");
         chat.hidden = false;
         byAct("open").hidden = true;
         input.value = "";
@@ -4363,14 +4352,12 @@
       function focusNode(n) {
         x.focus = n;
         graph();
-        work.classList.remove("wide");
         if (window.innerWidth <= 820 || work.classList.contains("floating")) closeChat();
         else toast("已定位第 " + n + " 镜，输入引用未改变");
         refreshSize();
       }
       function closeChat() {
         pauseFilm();
-        work.classList.remove("wide");
         chat.hidden = true;
         byAct("open").hidden = false;
         byAct("open").focus();
@@ -4389,7 +4376,6 @@
         work.style.setProperty("--w", width + "px");
         grip.setAttribute("aria-valuenow", width);
         grip.setAttribute("aria-valuemax", max);
-        byAct("wide").textContent = work.classList.contains("wide") ? "还原" : "展开";
         byAct("float").textContent = work.classList.contains("floating") ? "停靠" : "浮窗";
         if (pinned) bottom();
       }
@@ -4549,12 +4535,7 @@
           x.confirmUndo = false;
           render();
         },
-        wide: () => {
-          work.classList.toggle("wide");
-          refreshSize();
-        },
         float: () => {
-          work.classList.remove("wide");
           work.classList.toggle("floating");
           refreshSize();
         },
@@ -4631,8 +4612,7 @@
       };
       chat.addEventListener("keydown", (e) => {
         if (e.key !== "Escape" || e.isComposing) return;
-        if (work.classList.contains("wide")) actions.wide();
-        else if (!input.value.trim() && !x.refs.length) actions.stop();
+        if (!input.value.trim() && !x.refs.length) actions.stop();
       });
       function menuOpen(value) {
         $("#actionMenu").hidden = !value;
