@@ -9,6 +9,8 @@ const LOAD_CONCURRENCY = 4;
 type CoverSlot = {
   card: OverviewCard;
   layer: Container;
+  /** 当前封面未显示时的节点占位。 */
+  placeholder?: Container;
   sprite?: Sprite;
 };
 
@@ -45,6 +47,7 @@ function mountCover(slot: CoverSlot, texture: Texture) {
     card.x + (card.width - sprite.width) / 2,
     card.y + (card.height - sprite.height) / 2,
   );
+  if (slot.placeholder) slot.placeholder.visible = false;
   slot.sprite = sprite;
   slot.layer.addChild(sprite);
 }
@@ -98,10 +101,18 @@ export function createOverviewCovers(requestDraw: () => void) {
       stillLayer: Container,
       moving: readonly OverviewCard[],
       movingLayer?: Container,
+      stillMarks?: ReadonlyMap<string, Container>,
+      movingMarks?: ReadonlyMap<string, Container>,
     ) {
-      slots = new Map(still.map((card) => [card.id, { card, layer: stillLayer }]));
+      slots = new Map(
+        still.map((card) => [
+          card.id,
+          { card, layer: stillLayer, placeholder: stillMarks?.get(card.id) },
+        ]),
+      );
       if (movingLayer) {
-        for (const card of moving) slots.set(card.id, { card, layer: movingLayer });
+        for (const card of moving)
+          slots.set(card.id, { card, layer: movingLayer, placeholder: movingMarks?.get(card.id) });
       }
       wanted.clear();
       queue = wanted.entries();
@@ -130,6 +141,7 @@ export function createOverviewCovers(requestDraw: () => void) {
         }
         sprite?.destroy();
         slot.sprite = undefined;
+        if (slot.placeholder) slot.placeholder.visible = true;
       }
       wanted = next;
       queue = wanted.entries();
