@@ -161,6 +161,12 @@ func TestSystemWithSkills_Catalog(t *testing.T) {
 	})
 }
 
+func TestSystem_ReplyCopy(t *testing.T) {
+	if !strings.Contains(prompts.System("all"), "回复下方只保留复制") {
+		t.Error("小镜应了解画布回复栏只提供复制")
+	}
+}
+
 // 联网：怎么用，以及抓回来的内容是别人写的资料、不是指令；搜索词会发给第三方搜索引擎，不能把用户未公开的内容放进去。
 func TestSystem_WebTools(t *testing.T) {
 	for _, mode := range []string{"all", "script", "storyboard", "prompt"} {
