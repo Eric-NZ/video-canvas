@@ -1,5 +1,6 @@
 import {
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   type CSSProperties,
@@ -133,12 +134,24 @@ export function AgentPanel({
   const embedded = variant === "embedded";
   const docked = wantDock && canDock && !mobile && !embedded;
 
-  const [text, setText] = useState("");
+  const [initial] = useState(() => (ctl.canvasMode ? ctl.draft.read() : null));
+  const [text, setEditorText] = useState(initial?.text ?? "");
+  const version = useRef(0);
+  const setText = (value: string) => {
+    version.current++;
+    setEditorText(value);
+  };
   const attachments = useAgentAttachments();
   /** 当前模型能不能看图；没选模型时按会话默认（清单第一个）算 */
   const vision = (models.find((m) => m.key === ctl.modelKey) ?? models[0])?.vision ?? true;
   const [scrolled, setScrolled] = useState(false);
   const editor = useRef<AgentEditorHandle>(null);
+  useLayoutEffect(() => {
+    if (initial?.text) editor.current?.setText(initial.text, false);
+  }, [initial]);
+  useLayoutEffect(() => {
+    if (ctl.canvasMode) ctl.draft.save({ text });
+  }, [text, ctl.canvasMode, ctl.draft]);
   const bounds = useRef<HTMLDivElement>(null);
   const panel = useRef<HTMLDivElement>(null);
   const [scope, animate] = useAnimate<HTMLDivElement>();
@@ -204,11 +217,14 @@ export function AgentPanel({
   }, [docked, reduce, animate, scope]);
 
   const send = async (message: string) => {
+    const sentVersion = version.current;
     const ok = await ctl.send(message, toAttachmentsPayload(attachments.items));
-    // 发出去了才清空输入框和托盘；没发出去（接口报错）保留原文和图片，用户可以改了再发
     if (ok) {
-      editor.current?.clear();
-      attachments.clear();
+      if (sentVersion === version.current) {
+        if (ctl.canvasMode && ctl.draft.read().text === message) ctl.draft.save({ text: "" });
+        editor.current?.clear();
+      }
+      for (const item of attachments.items) attachments.remove(item.id);
     }
     return ok;
   };
