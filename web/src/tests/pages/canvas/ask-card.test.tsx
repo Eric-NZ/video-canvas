@@ -375,7 +375,29 @@ describe("消息流里的记录行", () => {
       },
     });
 
-  test("答完后每题一行「↳ 问题 回答」，没答的选填题写「没回答」", async () => {
+  test("窄栏历史里的题目、长回答和跳过的题目都能完整换行", async () => {
+    const question = "你想围绕“年后”做什么？比如写短剧、搭分镜，还是整理素材？";
+    const answer = "分镜图" + "a".repeat(160) + "\n再试色";
+    for (const status of ["approved", "rejected", "expired", "pending"] as const) {
+      const a = legacy({
+        status,
+        payload: { question, kind: "text" },
+        decision: status === "approved" ? { decision: "approve", answer } : null,
+      });
+      const m = await mount("row", a);
+      try {
+        expect(m.container.textContent).toContain(question);
+        if (status === "approved") expect(m.container.textContent).toContain(answer);
+        expect(m.container.querySelectorAll(".truncate, .whitespace-nowrap, .h-7")).toHaveLength(0);
+        expect(m.container.innerHTML).not.toContain("max-w-[55%]");
+        expect(m.container.querySelector(".wrap-anywhere")).not.toBeNull();
+      } finally {
+        await m.unmount();
+      }
+    }
+  });
+
+  test("答完后逐题显示完整问答，没答的选填题写「没回答」", async () => {
     const m = await mount(
       "row",
       decided([
@@ -402,7 +424,7 @@ describe("消息流里的记录行", () => {
     await m.unmount();
   });
 
-  test("旧的单题提问：答过是一行，跳过仍是「跳过了这个问题」", async () => {
+  test("旧的单题提问：答过保留问题和答案，跳过仍是「跳过了这个问题」", async () => {
     const answered = await mount(
       "row",
       legacy({ status: "approved", decision: { decision: "approve", answer: "9:16" } }),
