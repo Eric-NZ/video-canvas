@@ -111,6 +111,28 @@
       "verb": "Submit"
     }
   },
+  "compose": {
+    "steer": "Steer",
+    "revise": "Request changes",
+    "answer": "Answer",
+    "hold": "Save for later",
+    "send": "Send",
+    "stop": "Stop this turn",
+    "reviseHint": "Describe your changes",
+    "answerHint": "Type your answer",
+    "restore": "Restore draft",
+    "canRestore": "Restore after this turn with an empty composer",
+    "plain": "Use plain text up to 2,000 characters",
+    "form": "Enter a valid answer or select an option above",
+    "finishDraft": "Finish your feedback below first",
+    "skip": "Skip question",
+    "sending": "Sending…",
+    "wait": "Waiting for an update",
+    "steerHint": "Add guidance",
+    "context": "Context usage",
+    "placeholder": "Message Xiaojing",
+    "more": "More actions"
+  },
   "runStatus": {
     "failed": {
       "title": "Run failed",

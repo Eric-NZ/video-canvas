@@ -200,6 +200,14 @@ func TestSystem_Codemode(t *testing.T) {
 	}
 }
 
+func TestSystem_ComposerActions(t *testing.T) {
+	for _, word := range []string{"右下角的停止键", "加号菜单", "留到下轮", "发修改意见"} {
+		if !strings.Contains(prompts.System("all"), word) {
+			t.Errorf("缺少输入框约定 %q", word)
+		}
+	}
+}
+
 // 批准生成后系统会等这批任务结束，再自动把结果发给 Agent：提示词要让它知道这一点，别再说“不用等”，
 // 也要教它认出系统发起的唤醒消息（不是用户说的话，不能当作批准）。
 func TestSystem_ExplainsWaitingForGeneration(t *testing.T) {

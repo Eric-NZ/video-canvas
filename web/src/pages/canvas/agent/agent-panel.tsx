@@ -6,7 +6,6 @@ import {
   type CSSProperties,
   type KeyboardEvent as ReactKeyboardEvent,
   type PointerEvent as ReactPointerEvent,
-  type ReactNode,
   type RefObject,
 } from "react";
 import {
@@ -18,6 +17,10 @@ import {
   useReducedMotion,
 } from "motion/react";
 
+import { useTranslation } from "react-i18next";
+import { inlineDecision } from "@/utils/agent/compose-action";
+import { parseMessage } from "@/utils/agent/chips";
+import { DraftGuard } from "./draft-guard";
 import type { AgentModelDto } from "@/api/agent/type";
 import { GLASS_POPUP } from "@/components/admin-ui/glass";
 import { ASSISTANT_NAME } from "@/constants/agent";
@@ -91,7 +94,6 @@ export function AgentPanel({
   contextRefs,
   onRemoveContextRef,
   closeShortcut,
-  mascot,
 }: {
   ctl: AgentController;
   models: AgentModelDto[];
@@ -123,8 +125,6 @@ export function AgentPanel({
   onRemoveContextRef?: (id: string) => void;
   /** 「收起」按钮提示里的快捷键，缺省是画布的 ⌘/ */
   closeShortcut?: string;
-  /** 趴在输入框上沿探头的形象（画布里桌宠活跃时是小镜）：靠右，只露出上半身，下半身被框沿挡住 */
-  mascot?: ReactNode;
 }) {
   const mobile = useIsMobile();
   const reduce = useReducedMotion();
@@ -136,12 +136,13 @@ export function AgentPanel({
   const embedded = variant === "embedded";
   const docked = wantDock && canDock && !mobile && !embedded;
 
+  const { t } = useTranslation("agent");
   const [initial] = useState(() => (ctl.canvasMode ? ctl.draft.read() : null));
-  const [text, setEditorText] = useState(initial?.text ?? "");
+  const [text, setText] = useState(initial?.text ?? "");
   const version = useRef(0);
-  const setText = (value: string) => {
+  const updateText = (value: string) => {
     version.current++;
-    setEditorText(value);
+    setText(value);
   };
   const attachments = useAgentAttachments();
   /** 当前模型能不能看图；没选模型时按会话默认（清单第一个）算 */
@@ -218,7 +219,20 @@ export function AgentPanel({
     void animate(scope.current, from, { duration: DURATION.base, ease: EASE_OUT });
   }, [docked, reduce, animate, scope]);
 
+  /** 决定接口只接收文字。带引用或附件时保留草稿，不能默默剥掉上下文。 */
+  const decision = ctl.action === "answer" || ctl.action === "revise";
+  const invalid =
+    decision && ctl.pending
+      ? attachments.items.length ||
+        Array.from(text.trim()).length > 2000 ||
+        parseMessage(text).some((p) => p.kind === "chip")
+        ? t("compose.plain")
+        : text.trim() && !inlineDecision(ctl.pending, text)
+          ? t("compose.form")
+          : undefined
+      : undefined;
   const send = async (message: string) => {
+    if (ctl.canvasMode && (invalid || ctl.action === "hold")) return false;
     const sentVersion = version.current;
     const ok = await ctl.send(message, toAttachmentsPayload(attachments.items));
     if (ok) {
@@ -230,6 +244,44 @@ export function AgentPanel({
     }
     return ok;
   };
+  const canvasInput = ctl.canvasMode
+    ? {
+        action: ctl.action,
+        next: ctl.nextDraft,
+        invalid,
+        onHold: () => {
+          if (
+            !ctl.busy ||
+            !text.trim() ||
+            attachments.items.length ||
+            ctl.nextDraft ||
+            ctl.sending ||
+            !ctl.session
+          )
+            return;
+          ctl.holdNext(text);
+          editor.current?.clear();
+        },
+        onRestore: () => {
+          if (
+            ctl.busy ||
+            text.trim() ||
+            attachments.items.length ||
+            !ctl.nextDraft ||
+            !editor.current
+          )
+            return;
+          editor.current.setText(ctl.nextDraft);
+          ctl.holdNext("");
+        },
+      }
+    : undefined;
+  const draftGuard = ctl.canvasMode
+    ? {
+        blocked: !!text.trim() || attachments.items.length > 0 || ctl.sending,
+        focus: () => editor.current?.focus(),
+      }
+    : null;
 
   /** Esc 停止本轮：焦点在浮窗里、输入框为空、没有在等你决定（弹层在浮窗外，按 Esc 只关弹层） */
   const onKeyDown = (e: ReactKeyboardEvent) => {
@@ -295,58 +347,53 @@ export function AgentPanel({
           }}
         />
       ) : (
-        <MessageList
-          key={ctl.session?.id ?? "new"}
-          ctl={ctl}
-          showThinking={showThinking}
-          nodes={nodes}
-          refNodes={refNodes}
-          preview={preview}
-          onScrolled={setScrolled}
-        />
+        <DraftGuard value={draftGuard}>
+          <MessageList
+            key={ctl.session?.id ?? "new"}
+            ctl={ctl}
+            showThinking={showThinking}
+            nodes={nodes}
+            refNodes={refNodes}
+            preview={preview}
+            onScrolled={setScrolled}
+          />
+        </DraftGuard>
       )}
-      {/* 审批和提问是消息流里的交互卡片，输入框始终可用：等回答时发消息，视为新消息，这张卡被跳过 */}
-      <div className={cn("relative mx-3 mb-3 shrink-0", mascot && "mt-9")}>
-        {/* 探头的形象：消息列表底部让出它露出来的高度（mt-9），不盖住最后几行；裁掉框沿以下的部分 */}
-        {mascot && (
-          <div
-            aria-hidden
-            className="pointer-events-none absolute right-5 bottom-full h-11 [clip-path:inset(-48px_-24px_0_-24px)]"
-          >
-            {mascot}
-          </div>
-        )}
-        <div className="agent-composer overflow-hidden" style={{ borderRadius: 18 }}>
-          <div>
-            {/* 计划条并进输入框顶部（设计稿 6.12），不再悬在输入框上方 */}
-            <AnimatePresence initial={false}>
-              {ctl.strip && (
-                <RunStrip key={ctl.strip.runId} strip={ctl.strip} onHide={ctl.hidePlan} />
-              )}
-            </AnimatePresence>
-            <SteerTray items={steerQueue} />
-            <AgentComposer
-              text={text}
-              onTextChange={setText}
-              onSend={() => void send(text)}
-              onStop={() => void ctl.stop()}
-              busy={ctl.busy}
-              sending={ctl.sending}
-              models={models}
-              modelKey={ctl.modelKey}
-              context={ctl.context}
-              selection={selection}
-              refNodes={refNodes}
-              editorRef={editor}
-              nodes={nodes}
-              attachments={attachments}
-              vision={vision}
-              features={features}
-              placeholder={placeholder}
-              contextRefs={contextRefs}
-              onRemoveContextRef={onRemoveContextRef}
-            />
-          </div>
+      <div className="relative mx-3 mb-3 min-w-0 shrink-0">
+        <AnimatePresence initial={false}>
+          {ctl.strip && <RunStrip key={ctl.strip.runId} strip={ctl.strip} onHide={ctl.hidePlan} />}
+        </AnimatePresence>
+        <SteerTray items={steerQueue} />
+        <div
+          className={cn(
+            "agent-composer overflow-hidden",
+            ctl.canvasMode
+              ? "bg-foreground/[0.07]! shadow-none! ring-chrome-border rounded-3xl ring-1 dark:bg-foreground/[0.12]!"
+              : "rounded-2xl",
+          )}
+        >
+          <AgentComposer
+            text={text}
+            canvasInput={canvasInput}
+            onTextChange={updateText}
+            onSend={() => void send(text)}
+            onStop={() => void ctl.stop()}
+            busy={ctl.busy}
+            sending={ctl.sending}
+            models={models}
+            modelKey={ctl.modelKey}
+            context={ctl.context}
+            selection={selection}
+            refNodes={refNodes}
+            editorRef={editor}
+            nodes={nodes}
+            attachments={attachments}
+            vision={vision}
+            features={features}
+            placeholder={placeholder}
+            contextRefs={contextRefs}
+            onRemoveContextRef={onRemoveContextRef}
+          />
         </div>
       </div>
     </>

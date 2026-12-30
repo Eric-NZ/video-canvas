@@ -455,3 +455,114 @@ describe("useAgentController：等你回答时在输入框打字", () => {
     await m.unmount();
   });
 });
+
+describe("普通画布的发言和待决定事项", () => {
+  async function waiting(
+    status: "waiting_input" | "waiting_approval" | "queued" | "recovering" | "running",
+    kind?: "ask" | "generate" | "delete",
+  ) {
+    const m = await mount({ canvasId: "c1", models });
+    await act(async () => {
+      const store = useAgentStore.getState();
+      const s = sessionOf("cs1", "c1", "all");
+      store.upsertSession(s);
+      m.out.ctl!.openSession(s);
+    });
+    await act(async () => {
+      const store = useAgentStore.getState();
+      store.ingestRun({
+        id: "r1",
+        session_id: "cs1",
+        status,
+        context_tokens: 0,
+        spent_credits: 0,
+      } as never);
+      if (kind)
+        store.ingestApproval("cs1", {
+          ...decided,
+          id: "ap1",
+          run_id: "r1",
+          kind,
+          status: "pending",
+          payload: { question: "节奏", kind: "text", items: [] } as never,
+        });
+    });
+    return m;
+  }
+  for (const kind of ["generate", "delete"] as const) {
+    test(kind + " 审批时发送修改意见只拒绝并附言，不能放到已批准的动作之后", async () => {
+      const m = await waiting("waiting_approval", kind);
+      await send(m.out, "只要第二张，改成夜景");
+      expect(names("decideAgentApproval")[0]?.args).toEqual([
+        "ap1",
+        { decision: "reject", answer: "只要第二张，改成夜景" },
+      ]);
+      expect(names("interjectAgentRun")).toHaveLength(0);
+      expect(m.out.ctl?.pending).toBeNull();
+    });
+  }
+  test("修改意见超过上限、带附件或提交失败都保留文字", async () => {
+    const m = await waiting("waiting_approval", "generate");
+    await act(async () => {
+      expect(await m.out.ctl!.send("多".repeat(2001))).toBe(false);
+      expect(await m.out.ctl!.send("文字", [{ asset_id: "7" }])).toBe(false);
+      expect(names("decideAgentApproval")).toHaveLength(0);
+      failDecide = true;
+      expect(await m.out.ctl!.send("改到雨夜")).toBe(false);
+    });
+    expect(names("interjectAgentRun")).toHaveLength(0);
+    expect(m.out.ctl?.pending?.id).toBe("ap1");
+  });
+  test("单一开放问题按题号直接回答", async () => {
+    const m = await waiting("waiting_input", "ask");
+    await send(m.out, "慢一些");
+    expect(names("decideAgentApproval")[0]?.args).toEqual([
+      "ap1",
+      { decision: "approve", answer: "慢一些", answers: [{ id: "1", value: "慢一些" }] },
+    ]);
+    expect(names("interjectAgentRun")).toHaveLength(0);
+  });
+  for (const status of ["queued", "recovering", "waiting_approval"] as const) {
+    test(status + " 不盲发插话，保留文字", async () => {
+      const m = await waiting(status);
+      await act(async () => {
+        expect(await m.out.ctl!.send("不要提交")).toBe(false);
+      });
+      expect(names("interjectAgentRun")).toHaveLength(0);
+    });
+  }
+  test("已过期的回调不能把原来的插话转成交给待批准单的修改", async () => {
+    const m = await waiting("running");
+    const old = m.out.ctl!.send;
+    await act(async () => {
+      useAgentStore.getState().ingestRun({
+        id: "r1",
+        session_id: "cs1",
+        status: "waiting_approval",
+        context_tokens: 0,
+        spent_credits: 0,
+      } as never);
+    });
+    await act(async () => {
+      expect(await old("改图")).toBe(false);
+    });
+    expect(names("interjectAgentRun")).toHaveLength(0);
+  });
+  test("下轮草稿按会话隔离，取回前不自动发送", async () => {
+    const m = await waiting("running");
+    await act(async () => {
+      m.out.ctl!.holdNext("下一场");
+    });
+    expect(m.out.ctl!.nextDraft).toBe("下一场");
+    await act(async () => {
+      m.out.ctl!.newSession();
+    });
+    expect(m.out.ctl!.nextDraft).toBe("");
+    await act(async () => {
+      m.out.ctl!.openSession(sessionOf("cs1", "c1", "all"));
+    });
+    expect(m.out.ctl!.nextDraft).toBe("下一场");
+    expect(names("interjectAgentRun")).toHaveLength(0);
+    expect(names("startAgentRun")).toHaveLength(0);
+  });
+});

@@ -148,14 +148,14 @@ function fakeCtl(a: AgentApprovalDto, calls: Calls, actionable: boolean): AgentC
   } as unknown as AgentController;
 }
 
-async function mount(kind: "card" | "row", a: AgentApprovalDto) {
+async function mount(kind: "card" | "row" | "canvas", a: AgentApprovalDto) {
   const container = win.document.createElement("div");
   win.document.body.appendChild(container);
   const calls: Calls = { decisions: [] };
   let root: Root;
   await act(async () => {
     root = createRoot(container);
-    const ctl = fakeCtl(a, calls, kind === "card");
+    const ctl = { ...fakeCtl(a, calls, kind !== "row"), canvasMode: kind === "canvas" };
     root.render(
       kind === "card" ? (
         <ApprovalCard approval={a} ctl={ctl} />
@@ -356,6 +356,25 @@ describe("单题提问", () => {
   });
 });
 
+describe("画布单题直接使用主输入框", () => {
+  test("开放题只显示一次，复用底部输入，保留显式跳过", async () => {
+    const q: AgentAskQuestion = {
+      id: "q",
+      kind: "text",
+      question: "你准备怎么安排雨夜回头这一镜？",
+      required: true,
+    };
+    const m = await mount("canvas", multi([q]));
+    try {
+      expect(m.container.textContent).toContain(q.question);
+      expect(m.container.querySelectorAll("form, textarea, input")).toHaveLength(0);
+      await click(m.container.querySelector("button"));
+      expect(m.calls.decisions).toEqual([{ decision: "reject" }]);
+    } finally {
+      await m.unmount();
+    }
+  });
+});
 describe("消息流里的记录行", () => {
   const decided = (
     answers: Array<[string, string]>,
