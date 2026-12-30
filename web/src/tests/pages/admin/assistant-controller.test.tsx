@@ -305,6 +305,20 @@ describe("useAgentController：后台助手场景", () => {
   });
 });
 
+test("普通画布切换会话不串当前草稿，新建真实会话后保留同一编辑器", async () => {
+  const m = await mount({ canvasId: "c1", models });
+  const original = m.out.ctl!.draft;
+  original.save({ text: "这一镜" });
+  await send(m.out, "创建");
+  expect(m.out.ctl!.draft).toBe(original);
+  await act(async () => m.out.ctl!.newSession());
+  expect(m.out.ctl!.draft.read().text).toBe("");
+  await act(async () => m.out.ctl!.openSession(sessionOf("cs1", "c1", "all")));
+  expect(m.out.ctl!.draft.read()).toEqual({ text: "这一镜" });
+  await act(async () => m.out.ctl!.remove(sessionOf("cs1", "c1", "all")));
+  expect(m.out.ctl!.draft.read().text).toBe("");
+});
+
 describe("useAgentController：画布和短剧的调用不变", () => {
   test("画布：走画布的会话接口，运行带视口、mode=all，不带 page_context", async () => {
     const viewport = { x: 1, y: 2, zoom: 1.5 };

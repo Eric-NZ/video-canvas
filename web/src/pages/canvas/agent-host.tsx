@@ -125,7 +125,7 @@ export function AgentDock() {
     <AnimatePresence>
       {open && models && models.length > 0 && (
         <AgentPanel
-          key="agent-panel"
+          key={ctl.draft.key}
           ctl={ctl}
           models={models}
           selection={selection}

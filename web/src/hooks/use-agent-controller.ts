@@ -1,3 +1,4 @@
+import { createDraftBook } from "@/utils/agent/draft-book";
 import type { CanvasAgentAdapter } from "@/components/canvas-workbench/canvas-session";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -87,6 +88,8 @@ export function useAgentController({
   const allSessions = useAgentStore((s) => s.sessionsByCanvas[canvasId]) ?? NO_SESSIONS;
   const sessions = useMemo(() => visibleSessions(allSessions, mode), [allSessions, mode]);
   const [sessionId, setSessionId] = useState<string | null>(null);
+  const [drafts] = useState(createDraftBook);
+  const [draft, setDraft] = useState(() => drafts.get(canvasId, null));
   const [sending, setSending] = useState(false);
   /** 用户点 ✕ 隐藏了计划的那几轮运行 */
   const [hiddenPlans, setHiddenPlans] = useState<ReadonlySet<string>>(new Set());
@@ -109,6 +112,7 @@ export function useAgentController({
   /** 切到一个会话：先放上去，再取最新一页聊天记录（加载过的不重复取）；更早的往上翻时再取 */
   const openSession = useCallback(
     (target: AgentSessionDto | null) => {
+      setDraft(drafts.get(canvasId, target?.id ?? null));
       setSessionId(target?.id ?? null);
       if (target) {
         const loading = useAgentStore.getState().loadLatest(target.id);
@@ -118,7 +122,7 @@ export function useAgentController({
           : loading.then(() => useAgentStore.getState().loadWatches(target.id)));
       }
     },
-    [admin],
+    [admin, canvasId, drafts],
   );
 
   // 打开画布：拉会话列表，默认接着最近的一个
@@ -192,9 +196,10 @@ export function useAgentController({
       ? await createAdminAssistantSession({ model_key: modelKey || undefined })
       : await createAgentSession(canvasId, { mode, model_key: modelKey || undefined });
     useAgentStore.getState().upsertSession(created);
+    drafts.created(canvasId, created.id);
     setSessionId(created.id);
     return created;
-  }, [admin, canvasId, mode, modelKey, session]);
+  }, [admin, canvasId, drafts, mode, modelKey, session]);
 
   /** 对审批做决定；接口失败的提示由全局请求拦截器弹出，返回是否成功 */
   const decide = useCallback(
@@ -349,6 +354,7 @@ export function useAgentController({
       } catch {
         return;
       }
+      drafts.remove(canvasId, target.id);
       useAgentStore.getState().removeSession(canvasId, target.id);
       if (target.id === sessionId) {
         const rest = visibleSessions(
@@ -358,7 +364,7 @@ export function useAgentController({
         openSession(rest[0] ?? null);
       }
     },
-    [canvasId, mode, openSession, sessionId],
+    [canvasId, drafts, mode, openSession, sessionId],
   );
 
   const hidePlan = useCallback(
@@ -368,9 +374,11 @@ export function useAgentController({
 
   return {
     /** 展示卡片里的 ref 能去哪：后台助手跳后台页面，其余在画布里定位节点 */
+    canvasMode: mode === DEFAULT_MODE,
     scope: (admin ? "admin" : "canvas") as "admin" | "canvas",
     sessions,
     session,
+    draft,
     state,
     timeline,
     strip,
