@@ -163,6 +163,12 @@
       "hint": "You didn't respond in time, so this round has ended"
     }
   },
+  "reply": {
+    "expand": "Expand conversation",
+    "collapse": "Restore conversation",
+    "question": "How can I edit these shots to build suspense?",
+    "suggest": "Explore pacing"
+  },
   "activity": {
     "aborted": "Stopped",
     "processed": "Worked",
