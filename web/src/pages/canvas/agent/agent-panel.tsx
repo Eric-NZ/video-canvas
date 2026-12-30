@@ -134,8 +134,6 @@ export function AgentPanel({
   const dockWidth = useAgentSettings((s) => s.dockWidth);
   const canDock = windowWidth - dockWidth >= MIN_CANVAS_WIDTH;
   const embedded = variant === "embedded";
-  const [reading, setReading] = useState(false);
-  const expanded = ctl.canvasMode && reading && !mobile && !embedded;
   const docked = wantDock && canDock && !mobile && !embedded;
 
   const { t } = useTranslation("agent");
@@ -164,7 +162,7 @@ export function AgentPanel({
   const offset = useAgentSettings((s) => s.offset);
   // 桌宠活跃时浮窗跟着桌宠弹出：位置由桌宠的位置算出，拖过的位置只在本次打开期间有效，不读写 offset
   const petPlacement = usePetStore((s) => (s.active ? s.placement : null));
-  const petMode = petPlacement !== null && !mobile && !docked && !embedded && !expanded;
+  const petMode = petPlacement !== null && !mobile && !docked && !embedded;
   const x = useMotionValue(petMode ? 0 : (offset?.dx ?? 0));
   const y = useMotionValue(petMode ? 0 : (offset?.dy ?? 0));
   const petPanel = petMode
@@ -180,7 +178,7 @@ export function AgentPanel({
   useEffect(() => {
     const p = panel.current?.getBoundingClientRect();
     const b = bounds.current?.getBoundingClientRect();
-    if (!p || !b || mobile || docked || petMode || expanded) return;
+    if (!p || !b || mobile || docked || petMode) return;
     if (
       p.left < b.left - 1 ||
       p.top < b.top - 1 ||
@@ -191,7 +189,7 @@ export function AgentPanel({
       y.set(0);
       useAgentSettings.getState().patch({ offset: null });
     }
-  }, [mobile, docked, petMode, expanded, x, y]);
+  }, [mobile, docked, petMode, x, y]);
 
   // 桌宠挪了位置（或窗口变化）：浮窗回到桌宠旁边；退出桌宠模式时恢复记住的位置
   useEffect(() => {
@@ -287,11 +285,6 @@ export function AgentPanel({
 
   /** Esc 停止本轮：焦点在浮窗里、输入框为空、没有在等你决定（弹层在浮窗外，按 Esc 只关弹层） */
   const onKeyDown = (e: ReactKeyboardEvent) => {
-    if (e.key === "Escape" && expanded && !e.defaultPrevented && !e.nativeEvent.isComposing) {
-      e.preventDefault();
-      setReading(false);
-      return;
-    }
     if (
       e.key !== "Escape" ||
       e.defaultPrevented ||
@@ -340,17 +333,13 @@ export function AgentPanel({
         ctl={ctl}
         title={ctl.session?.title ?? "新对话"}
         docked={docked}
-        expanded={expanded}
-        onExpand={ctl.canvasMode && !mobile && !embedded ? () => setReading((v) => !v) : undefined}
-        canDock={mobile || embedded || expanded ? null : canDock}
+        canDock={mobile || embedded ? null : canDock}
         scrolled={!empty && !loading && scrolled}
         branded={branded}
         onToggleDock={() => useAgentSettings.getState().patch({ docked: !docked })}
         onClose={onClose}
         closeShortcut={closeShortcut}
-        onDragStart={
-          mobile || docked || embedded || expanded ? undefined : (e) => controls.start(e)
-        }
+        onDragStart={mobile || docked || embedded ? undefined : (e) => controls.start(e)}
       />
       {/* 后台等待生成的监听条：头部下方，审批和输入时都看得到；没有进行中的批时不出现 */}
       {ctl.watch && <WatchStrip summary={ctl.watch} onCancel={() => void ctl.cancelWatch()} />}
@@ -473,8 +462,7 @@ export function AgentPanel({
       }}
       className={cn(
         docked ? "relative h-full shrink-0" : "pointer-events-none absolute inset-3 z-20",
-        docked && revealing && !expanded && "overflow-hidden",
-        expanded && "z-40",
+        docked && revealing && "overflow-hidden",
       )}
       style={
         docked
@@ -482,11 +470,11 @@ export function AgentPanel({
           : undefined
       }
     >
-      {docked && !expanded && <DockResizer width={dockWidth} wrapper={bounds} />}
+      {docked && <DockResizer width={dockWidth} wrapper={bounds} />}
       {/* 外层只管拖动（x、y），入场和退场动画在内层，两者不抢同一个动效值 */}
       <motion.div
         ref={panel}
-        drag={!docked && !expanded}
+        drag={!docked}
         dragControls={controls}
         dragListener={false}
         dragMomentum={false}
@@ -497,7 +485,7 @@ export function AgentPanel({
           useAgentSettings.getState().patch({ offset: { dx: x.get(), dy: y.get() } });
         }}
         style={
-          docked || expanded
+          docked
             ? { x: 0, y: 0 }
             : petPanel && petPanelSize
               ? {
@@ -511,15 +499,13 @@ export function AgentPanel({
               : { x, y }
         }
         className={
-          expanded
-            ? "pointer-events-auto fixed inset-0 z-40"
-            : docked
-              ? // 左边贴住外层左沿：开合时外层变宽，面板跟着左沿滑进来（右侧被裁掉）；
-                // 拖动调宽时 --dock-live 和 --dock-base 拉开，面板向左伸出、盖在画布上，右沿不动
-                "absolute inset-y-0 left-[calc(var(--dock-base)-var(--dock-live))] w-(--dock-live)"
-              : petMode
-                ? "pointer-events-auto absolute max-w-full"
-                : "pointer-events-auto absolute right-0 bottom-14 h-[min(600px,100%)] w-[400px] max-w-full"
+          docked
+            ? // 左边贴住外层左沿：开合时外层变宽，面板跟着左沿滑进来（右侧被裁掉）；
+              // 拖动调宽时 --dock-live 和 --dock-base 拉开，面板向左伸出、盖在画布上，右沿不动
+              "absolute inset-y-0 left-[calc(var(--dock-base)-var(--dock-live))] w-(--dock-live)"
+            : petMode
+              ? "pointer-events-auto absolute max-w-full"
+              : "pointer-events-auto absolute right-0 bottom-14 h-[min(600px,100%)] w-[400px] max-w-full"
         }
       >
         <motion.div
@@ -539,8 +525,7 @@ export function AgentPanel({
             shell,
             GLASS_POPUP,
             "h-full w-full",
-            !docked && !expanded && "rounded-2xl [corner-shape:squircle]",
-            expanded && "bg-popover !rounded-none px-[max(0px,calc((100vw-720px)/2))]",
+            !docked && "rounded-2xl [corner-shape:squircle]",
           )}
         >
           {body}
