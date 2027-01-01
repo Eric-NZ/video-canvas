@@ -3,7 +3,9 @@ import { create } from "zustand";
 
 import { getAsset, getUnavailableAudioAssetIds } from "@/api/asset";
 import type { CanvasNodeData } from "@/types";
-import { activeOutputIdOf, readOutputs } from "@/utils/canvas/outputs";
+import { currentAudioId } from "@/utils/canvas/outputs";
+
+export { currentAudioId };
 
 const EMPTY: ReadonlySet<string> = new Set();
 export const CanvasAudioAvailability = createContext(EMPTY);
@@ -39,14 +41,6 @@ export function useUploadedAudio(id: string | undefined, source?: string): boole
   }, [id, source]);
   if (source) return source === "upload";
   return checked?.id === id ? checked?.uploaded : undefined;
-}
-
-export function currentAudioId(data: CanvasNodeData): string | undefined {
-  if (data.kind !== "audio") return undefined;
-  return (
-    readOutputs(data).find((output) => output.id === activeOutputIdOf(data))?.assetId ??
-    data.assetId
-  );
 }
 
 export function audioIdsOfNodes(nodes: readonly { data: CanvasNodeData }[]): string[] {
