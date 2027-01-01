@@ -766,6 +766,19 @@ const EditableCanvasEditor = memo(function EditableCanvasEditor({
   const { tool, activeTool, setTool } = useCanvasTool();
   const isPanning = activeTool === "pan";
   const marqueeOnBlank = editable && activeTool === "select";
+  /** React Flow 越过拖动阈值时才决定是否追加选区，必须沿用按下时的修饰键。 */
+  const captureMultiSelection = useCallback(
+    (event: React.PointerEvent | React.MouseEvent | React.KeyboardEvent) => {
+      if ("isPrimary" in event && (event.isPrimary === false || event.button !== 0)) return;
+      /** 键盘选择和无指针点击没有对应的 pointerdown，单独读取这次操作的修饰键。 */
+      if ("key" in event && event.key !== "Enter" && event.key !== " ") return;
+      if (event.type === "click" && event.detail !== 0) return;
+      const multiSelectionActive = event.shiftKey || event.metaKey || event.ctrlKey;
+      if (flowStore.getState().multiSelectionActive !== multiSelectionActive)
+        flowStore.setState({ multiSelectionActive });
+    },
+    [flowStore],
+  );
   const localHistory = useCanvasHistory({
     nodes,
     edges,
@@ -1639,7 +1652,10 @@ const EditableCanvasEditor = memo(function EditableCanvasEditor({
                                     selectionOnDrag={!overviewActive && marqueeOnBlank}
                                     selectionKeyCode={null}
                                     panActivationKeyCode={null}
-                                    multiSelectionKeyCode={["Meta", "Control", "Shift"]}
+                                    multiSelectionKeyCode={null}
+                                    onPointerDownCapture={captureMultiSelection}
+                                    onClickCapture={captureMultiSelection}
+                                    onKeyDownCapture={captureMultiSelection}
                                     selectionMode={SelectionMode.Partial}
                                     // 抓手是纯粹的画布模式：节点不能拖、不能选，也拉不出连线；只读同理
                                     nodesDraggable={!isPanning && editable}
